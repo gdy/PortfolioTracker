@@ -2230,6 +2230,10 @@ function makeEmptyQuote(sym) {
     // superscript "T" carrying this text. Cleared by anything that writes a real
     // price, so the marker lives exactly as long as the token price does.
     tokenNote: null,
+    // True when that token's book is too wide to call its midpoint a price, so
+    // it is shown as an estimate ("~"). Travels with tokenNote everywhere.
+    priceEstimated: false,
+    _closeFromToken: false, // prevClose is the token's own 4 pm price, not the official close
     _lastUpdate: null, // timestamp of last data update for this symbol
   };
 }
@@ -2575,7 +2579,7 @@ function saveNotes() {
 // would repaint a 15-minute-delayed number as if it were live.
 const _PERSIST_QUOTE_FIELDS = ['symbol', 'name', 'price', 'change', 'changePct', 'prevClose',
   'open', 'dayHigh', 'dayLow', 'volume', 'bid', 'ask', 'bidEstimated', 'askEstimated',
-  'delayedBy', 'delayedNote', 'tokenNote', '_lastUpdate'];
+  'delayedBy', 'delayedNote', 'tokenNote', 'priceEstimated', '_closeFromToken', '_lastUpdate'];
 function _saveQuotesNow() {
   _saveQuotesTimer = null;
   const syms = portfolio.map(p => p.symbol);
@@ -3033,7 +3037,7 @@ function prefetchSampleData() {
         if (d.prevClose != null) cur.prevClose = d.prevClose;
         if (cur.name === sym && d.name && d.name !== sym) cur.name = d.name;
         cur.delayedBy = d.delayedBy; cur.delayedNote = d.delayedNote;   // the price's provenance travels with it
-        cur.tokenNote = d.tokenNote || null;
+        cur.tokenNote = d.tokenNote || null; cur.priceEstimated = !!d.priceEstimated;
         // Keep the AH fields too: fetchYahooQuotes marks fetchedAfterHours when a
         // quote carries pre/post prices, and if this warm lands after the user's
         // click (fire-and-forget), dropping them would leave the symbol marked
@@ -3846,6 +3850,13 @@ const PROXIES = [
 ];
 
 let lastWorkingProxy = 0; // remember which proxy worked last
+// When the proxy last answered, and when a whole request through it last
+// failed. A stock that only Yahoo can price for a keyless user then says it
+// is unavailable rather than sitting on "retrying..." through an outage that
+// can last hours (see _proxyDown and the price cells).
+let _proxyOkAt = 0, _proxyFailAt = 0;
+function _proxyDown() { return _proxyFailAt > _proxyOkAt; }
+function _noteProxyFail(signal) { if (!(signal && signal.aborted)) _proxyFailAt = Date.now(); }
 // Latch: once a direct fetch throws (CORS / network / timeout), Yahoo & friends
 // have no CORS headers so every other URL on the same origin will also fail.
 // Skip the up-front direct attempt for the rest of the session — saves ~4s
@@ -3907,7 +3918,7 @@ async function fetchWithProxy(url, proxyIndex = -1, timeout = PROXY_FETCH_TIMEOU
     const resp = await fetch(PROXIES[idx](url), { signal: _fetchTimeoutSignal(timeout, signal) });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const text = _validateProxyResponse(await resp.text());
-    lastWorkingProxy = idx;
+    lastWorkingProxy = idx; _proxyOkAt = Date.now();
     return text;
   };
   let firstErr;
@@ -3922,10 +3933,11 @@ async function fetchWithProxy(url, proxyIndex = -1, timeout = PROXY_FETCH_TIMEOU
   // With a single proxy, surface ITS error: callers latch a dead endpoint off
   // for the session on an explicit HTTP 401/404, which a generic "all proxies
   // failed" would hide (and an AbortError must keep its name).
-  if (rest.length === 0) throw firstErr;
+  if (rest.length === 0) { _noteProxyFail(signal); throw firstErr; }
   try {
     return await Promise.any(rest.map(attempt));
   } catch (_) {
+    _noteProxyFail(signal);
     throw new Error('All proxies failed');
   }
 }
@@ -3972,11 +3984,11 @@ async function fetchWithProxyRace(url, n = 3, timeout = PROXY_RACE_TIMEOUT, sign
     const resp = await fetch(proxiedUrl, { signal: _fetchTimeoutSignal(timeout, signal) });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const text = _validateProxyResponse(await resp.text());
-    lastWorkingProxy = idx;
+    lastWorkingProxy = idx; _proxyOkAt = Date.now();
     return text;
   })());
 
-  return Promise.any(attempts);
+  return Promise.any(attempts).catch(e => { _noteProxyFail(signal); throw e; });
 }
 
 // Race up to `maxAttempts` proxy×URL combinations in parallel.
@@ -4003,13 +4015,13 @@ async function fetchAnyVariantRace(urls, timeout = 9000, maxAttempts = 8, signal
         const resp = await fetch(proxiedUrl, { signal: _fetchTimeoutSignal(timeout, signal) });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const text = _validateProxyResponse(await resp.text());
-        lastWorkingProxy = idx;
+        lastWorkingProxy = idx; _proxyOkAt = Date.now();
         return text;
       })());
       if (attempts.length >= maxAttempts) break outer;
     }
   }
-  return Promise.any(attempts);
+  return Promise.any(attempts).catch(e => { _noteProxyFail(signal); throw e; });
 }
 
 // --- Yahoo endpoints this app no longer calls ---
@@ -4834,8 +4846,15 @@ async function fetchCommodityQuotes(commoditySyms, signal) {
 //     superscript "T" saying so (see tokenNote).
 //   - Some books are very thin: one measured at a 4% bid/ask spread with under
 //     one token traded in 24 h. Price is the bid/ask midpoint, which market
-//     makers keep current even when nothing trades, and any token whose spread
-//     is wider than KRAKEN_XSTOCK_MAX_SPREAD is skipped rather than shown.
+//     makers keep current even when nothing trades. Up to
+//     KRAKEN_XSTOCK_MAX_SPREAD it is shown as a price; up to
+//     KRAKEN_XSTOCK_EST_SPREAD it is shown as an ESTIMATE ("~" before the
+//     price, the bid and ask in the tooltip); wider than that it is skipped.
+//     The middle band exists because books widen after the 4 pm close: one
+//     evening only 36 of 176 tokens were inside 1% (every big name was), and
+//     with the proxy down the rest of a keyless portfolio showed no price at
+//     all. Checked against the stocks' after-hours prints that evening, the
+//     midpoints of 1-4% books were within about 1%.
 //   - Kraken's "open" is midnight UTC, not the stock's, so it can't give a day
 //     change. The stock's real previous close (and its open) carry over from
 //     whatever real source supplied them earlier in the same session, where a
@@ -4848,7 +4867,8 @@ async function fetchCommodityQuotes(commoditySyms, signal) {
 // the listing can grow without a code change. It is read back through our own
 // Map, never by iterating the response into quoteData.
 const KRAKEN_XSTOCK_TIMEOUT = 4000;
-const KRAKEN_XSTOCK_MAX_SPREAD = 0.01;      // of the midpoint
+const KRAKEN_XSTOCK_MAX_SPREAD = 0.01;      // of the midpoint: tighter than this is a price
+const KRAKEN_XSTOCK_EST_SPREAD = 0.05;      // ...up to this, an estimate marked "~"; wider, skipped
 const KRAKEN_XSTOCK_LIST_RETRY_MS = 5 * 60 * 1000;
 let _xstockPairs = null;                    // Map: app symbol -> Kraken pair name
 let _xstockPairsLoading = null;
@@ -4888,6 +4908,100 @@ async function _loadXStockPairs() {
   })();
   return _xstockPairsLoading;
 }
+// The trading session a timestamp belongs to: its ET date, rolled over at the
+// 9:30 open rather than at midnight (see fetchKrakenStockQuotes).
+function _xstockSessionOf(ts) {
+  return new Date(_etNow(ts).getTime() - 570 * 60000).toISOString().slice(0, 10);
+}
+// The token's own price at the last close, for a day change while the proxy is
+// down. A keyless token row gets the stock's real previous close from one
+// proxied Yahoo lookup, so when the proxy is out - which can last hours - every
+// row had a price and a dash where the day change should be. Kraken's 15-minute
+// candles (keyless, direct, one call per token per session) give the token's
+// price in the last quarter-hour before the close. That is only a stand-in for
+// the official close, and only a good one on a liquid token: thin books trade
+// rarely and at the edges of a wide spread, and measured against the official
+// closes, their last candles were off by 1-2% while AAPL's was off by 0.1%. So
+// it is used only when that candle holds at least XSTOCK_CLOSE_MIN_TRADES
+// trades, the tooltip says where the change is measured from, and Yahoo's real
+// close replaces it the moment the proxy answers.
+const XSTOCK_CLOSE_MIN_TRADES = 5;
+const XSTOCK_CLOSE_GAP_MS = 1100;            // Kraken's public API: about one call a second
+const _XSTOCK_CLOSE_NOTE = ' The day change is measured from the token\u2019s own price at the last close, ' +
+  'which can differ slightly from the stock\u2019s official close.';
+const _xstockCloses = new Map();             // sym -> { session, close } (close null = not usable)
+const _xstockCloseQueue = [];
+let _xstockCloseRunning = false;
+// UTC milliseconds of an ET wall-clock time on an ET calendar date.
+function _etWallToUtc(dateStr, mins) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const guess = Date.UTC(y, m - 1, d, Math.floor(mins / 60), mins % 60) + 5 * 3600000;
+  return Date.UTC(y, m - 1, d, Math.floor(mins / 60), mins % 60) - (_etNow(guess).getTime() - guess);
+}
+// The close a session's day change is measured from: the last trading day
+// before that session's date, at 4 pm (1 pm on an early-close day).
+function _closeBefore(session) {
+  let t = Date.parse(session + 'T12:00:00Z');
+  for (let i = 0; i < 10; i++) {
+    t -= 86400000;
+    const ds = new Date(t).toISOString().slice(0, 10);
+    const wd = new Date(t).getUTCDay();
+    if (wd === 0 || wd === 6 || NYSE_HOLIDAYS.has(ds)) continue;
+    return _etWallToUtc(ds, NYSE_EARLY_CLOSES.has(ds) ? 780 : 960);
+  }
+  return null;
+}
+function _queueXStockClose(sym) {
+  const session = _xstockSessionOf();
+  const have = _xstockCloses.get(sym);
+  if ((have && have.session === session) || _xstockCloseQueue.includes(sym)) return;
+  _xstockCloseQueue.push(sym);
+  if (!_xstockCloseRunning) _runXStockCloses();
+}
+async function _runXStockCloses() {
+  _xstockCloseRunning = true;
+  try {
+    while (_xstockCloseQueue.length > 0 && !_krakenDisabled) {
+      const sym = _xstockCloseQueue.shift();
+      const session = _xstockSessionOf();
+      const pair = _xstockPairs && _xstockPairs.get(sym);
+      const closeAt = _closeBefore(session);
+      if (!pair || !closeAt || !portfolio.some(p => p.symbol === sym)) continue;
+      let close = null;
+      try {
+        const r = await fetch('https://api.kraken.com/0/public/OHLC?asset_class=tokenized_asset&interval=15&pair=' +
+                              encodeURIComponent(pair), { signal: AbortSignal.timeout(KRAKEN_XSTOCK_TIMEOUT) });
+        if (r.status === 403 || r.status === 451) { _krakenDisabled = true; break; }
+        if (r.ok) {
+          const j = await r.json();
+          const rows = j && j.result && Object.prototype.hasOwnProperty.call(j.result, pair) ? j.result[pair] : null;
+          // [time, open, high, low, close, vwap, volume, count]; the candle that
+          // ENDS at the close starts 15 minutes before it.
+          const c = Array.isArray(rows) ? rows.find(x => Array.isArray(x) && x[0] * 1000 === closeAt - 900000) : null;
+          const px = c ? parseFloat(c[4]) : NaN;
+          if (c && Number(c[7]) >= XSTOCK_CLOSE_MIN_TRADES && isFinite(px) && px > 0) close = px;
+        }
+        _xstockCloses.set(sym, { session, close });
+      } catch (e) {
+        dbg('Kraken token close failed for', sym, e && e.message);   // not cached: the next refresh queues it again
+      }
+      const q = quoteData[sym];
+      if (close && q && q.tokenNote && q.price != null && !(q.prevClose > 0)) {
+        q.prevClose = close;
+        q._closeFromToken = true;
+        q.change = q.price - close;
+        q.changePct = (q.change / close) * 100;
+        if (q.tokenNote.indexOf(_XSTOCK_CLOSE_NOTE) < 0) q.tokenNote += _XSTOCK_CLOSE_NOTE;
+        renderTable();
+        updateSummary();
+        saveQuotes();
+      }
+      if (_xstockCloseQueue.length > 0) await new Promise(res => setTimeout(res, XSTOCK_CLOSE_GAP_MS));
+    }
+  } finally {
+    _xstockCloseRunning = false;
+  }
+}
 async function fetchKrakenStockQuotes(symbols) {
   if (_krakenDisabled) return null;
   const stockSyms = symbols.filter(s => !isCryptoSymbol(s) && !isCommoditySymbol(s));
@@ -4910,7 +5024,7 @@ async function fetchKrakenStockQuotes(symbols) {
     // the one from two sessions back (Yahoo and FinnHub both still describe the
     // last completed session then), so at the open it is looked up again
     // instead of anchoring the whole trading day's change to the wrong close.
-    const sessionOf = ts => new Date(_etNow(ts).getTime() - 570 * 60000).toISOString().slice(0, 10);
+    const sessionOf = _xstockSessionOf;
     const session = sessionOf();
     const results = {};
     for (const sym of want) {
@@ -4921,12 +5035,20 @@ async function fetchKrakenStockQuotes(symbols) {
       const ask = t && t.a && parseFloat(t.a[0]);
       if (!(isFinite(bid) && isFinite(ask) && bid > 0 && ask >= bid)) continue;
       const mid = (bid + ask) / 2;
-      if ((ask - bid) / mid > KRAKEN_XSTOCK_MAX_SPREAD) continue;   // too thin to price from
+      const spread = (ask - bid) / mid;
+      if (spread > KRAKEN_XSTOCK_EST_SPREAD) continue;   // too thin even to estimate from
+      const estimated = spread > KRAKEN_XSTOCK_MAX_SPREAD;
       const prev = quoteData[sym];
       // Fields that hold for the whole session carry over from a real source
       // seen earlier the same session; after the next open they are re-fetched.
       const sameSession = !!(prev && typeof prev._lastUpdate === 'number' && sessionOf(prev._lastUpdate) === session);
-      const prevClose = (sameSession && typeof prev.prevClose === 'number' && prev.prevClose > 0) ? prev.prevClose : null;
+      let prevClose = (sameSession && typeof prev.prevClose === 'number' && prev.prevClose > 0) ? prev.prevClose : null;
+      let closeFromToken = !!(prevClose != null && prev._closeFromToken);
+      if (prevClose == null) {
+        const tc = _xstockCloses.get(sym);
+        if (tc && tc.session === session && tc.close > 0) { prevClose = tc.close; closeFromToken = true; }
+        else _queueXStockClose(sym);
+      }
       const open = (sameSession && typeof prev.open === 'number' && prev.open > 0) ? prev.open : null;
       results[sym] = { ...makeEmptyQuote(sym),
         name: (prev && typeof prev.name === 'string' && prev.name) || sym,
@@ -4935,9 +5057,15 @@ async function fetchKrakenStockQuotes(symbols) {
         open,
         change: prevClose ? mid - prevClose : null,
         changePct: prevClose ? ((mid - prevClose) / prevClose) * 100 : null,
-        tokenNote: 'Price of ' + sym + 'x on Kraken, a token backed 1:1 by the stock. It trades ' +
-                   'separately and around the clock, so it can differ from the listed price, ' +
-                   'most of all outside market hours.',
+        tokenNote: (estimated
+          ? 'Estimate: the midpoint of ' + sym + 'x on Kraken, a token backed 1:1 by the stock, whose book ' +
+            'is thin right now (bid ' + _nf(2, 2).format(bid) + ', ask ' + _nf(2, 2).format(ask) + '), so the ' +
+            'stock may be trading anywhere in that range. '
+          : 'Price of ' + sym + 'x on Kraken, a token backed 1:1 by the stock. ') +
+          'It trades separately and around the clock, so it can differ from the listed price, ' +
+          'most of all outside market hours.' + (closeFromToken ? _XSTOCK_CLOSE_NOTE : ''),
+        priceEstimated: estimated,
+        _closeFromToken: closeFromToken,
         _lastUpdate: Date.now(),
       };
     }
@@ -6125,7 +6253,7 @@ async function _refreshAll(signal) {
         const keyedUS = (hasFinnHub || hasAlpaca) && _US_TICKER.test(s);
         const cur = quoteData[s];
         const named = !!(cur && typeof cur.name === 'string' && cur.name && cur.name !== s);
-        const wantsClose = !!direct && direct.prevClose == null && !hasFinnHub && !hasAlpaca;
+        const wantsClose = !!direct && (direct.prevClose == null || direct._closeFromToken) && !hasFinnHub && !hasAlpaca;
         if (!direct && !keyedUS) ask = due(s, YAHOO_PRICE_MIN_MS);
         else ask = (!named || wantsClose) && due(s, YAHOO_NAME_RETRY_MS);
       }
@@ -6188,7 +6316,7 @@ async function _refreshAll(signal) {
         if (d.prevClose != null) cur.prevClose = d.prevClose;
         if (cur.name === sym && d.name && d.name !== sym) cur.name = d.name;
         if (d.delayedBy != null) { cur.delayedBy = d.delayedBy; cur.delayedNote = d.delayedNote; }
-        cur.tokenNote = d.tokenNote || null;
+        cur.tokenNote = d.tokenNote || null; cur.priceEstimated = !!d.priceEstimated;
         cur._lastUpdate = d._lastUpdate || Date.now();
       } else {
         quoteData[sym] = d;
@@ -6348,7 +6476,7 @@ async function _refreshAll(signal) {
           // The kept price keeps its own provenance, not the new source's claim.
           q.delayedBy = p.prev.delayedBy;
           q.delayedNote = p.prev.delayedNote;
-          q.tokenNote = p.prev.tokenNote || null;
+          q.tokenNote = p.prev.tokenNote || null; q.priceEstimated = !!p.prev.priceEstimated;
         }
         // Carry forward sticky deferred-fetch fields (perf, 52-wk, fundamentals,
         // analyst) the fresh primary lacks, so a price-only refresh doesn't blank
@@ -6518,7 +6646,7 @@ async function _refreshAll(signal) {
           // here used to lose its marker and read as live.
           q.delayedBy = sData.delayedBy;
           q.delayedNote = sData.delayedNote;
-          q.tokenNote = sData.tokenNote || null;
+          q.tokenNote = sData.tokenNote || null; q.priceEstimated = !!sData.priceEstimated;
         }
         // Fill missing fields from any source
         if (q.name === sym && sData.name && sData.name !== sym) q.name = sData.name;
@@ -6530,6 +6658,12 @@ async function _refreshAll(signal) {
         if (q.change == null && sData.change != null) q.change = sData.change;
         if (q.changePct == null && sData.changePct != null) q.changePct = sData.changePct;
         if (q.prevClose == null && sData.prevClose != null) q.prevClose = sData.prevClose;
+        // A real close supersedes the token's stand-in (see _runXStockCloses).
+        if (q._closeFromToken && sData.prevClose > 0 && !sData.tokenNote) {
+          q.prevClose = sData.prevClose;
+          q._closeFromToken = false;
+          if (q.tokenNote) q.tokenNote = q.tokenNote.replace(_XSTOCK_CLOSE_NOTE, '');
+        }
         if (q.postMarketPrice == null && sData.postMarketPrice != null) { q.postMarketPrice = sData.postMarketPrice; q.postMarketChange = sData.postMarketChange; }
         if (q.preMarketPrice == null && sData.preMarketPrice != null) { q.preMarketPrice = sData.preMarketPrice; q.preMarketChange = sData.preMarketChange; }
         if (q.marketState == null && sData.marketState != null) q.marketState = sData.marketState;
@@ -6565,6 +6699,16 @@ async function _refreshAll(signal) {
   for (const sym of symbols) {
     const q = quoteData[sym];
     if (!q || !q.tokenNote || q.price == null) continue;
+    // A token close that landed while this refresh was in flight was written to
+    // the quote object the refresh has just replaced; pick it up from the cache.
+    if (!(q.prevClose > 0)) {
+      const tc = _xstockCloses.get(sym);
+      if (tc && tc.close > 0 && tc.session === _xstockSessionOf() && !q.delayedNote && q.tokenNote.indexOf('Kraken') >= 0) {
+        q.prevClose = tc.close;
+        q._closeFromToken = true;
+        if (q.tokenNote.indexOf(_XSTOCK_CLOSE_NOTE) < 0) q.tokenNote += _XSTOCK_CLOSE_NOTE;
+      }
+    }
     if (q.prevClose > 0) {
       q.change = q.price - q.prevClose;
       q.changePct = (q.change / q.prevClose) * 100;
@@ -7056,6 +7200,17 @@ function _notifPermSuffix() {
   if (_notifPermSnapshot === null) _refreshNotifPermSnapshot();
   return _notifPermSnapshot;
 }
+// A stock nothing can price right now: no key, no Kraken token (or too thin a
+// book), and the proxy in front of Yahoo, its only other source, is failing.
+// "retrying..." was true but read as broken for as long as the outage lasted.
+const _UNAVAILABLE_TIP = 'Without an API key, this stock\u2019s only price source is Yahoo Finance, reached through a ' +
+  'free public proxy that isn\u2019t answering right now. It keeps retrying. A free Alpaca or FinnHub key ' +
+  '(Settings) prices every US stock directly.';
+function _isUnavailableNow(sym) {
+  if (isCryptoSymbol(sym) || isCommoditySymbol(sym) || !attemptedSymbols.has(sym) || !_proxyDown()) return false;
+  const k = alpacaDataKeys();
+  return !getApiKey() && !(k.keyId && k.secret) && !getFmpKey();
+}
 function getCellHtml(col, pos, q, computed) {
   const { price, change, changePct, mktValue, dayPL, totalPL, totalPLPct, ahDisplay, priceCell, sym, noteVal } = computed;
   switch (col.key) {
@@ -7385,13 +7540,15 @@ function renderTable(force) {
       // (attemptedSymbols is only set after a refresh pass completes). Stocks used
       // to stay on "loading..." here, which read as stuck-forever when the proxied
       // stock sources were down — "retrying..." is what's actually happening.
-      if (attemptedSymbols.has(pos.symbol)) {
+      if (_isUnavailableNow(pos.symbol)) {
+        priceCell = '<span style="color:#888; cursor:help; text-decoration:underline dotted #555;" title="' + escAttr(_UNAVAILABLE_TIP) + '">unavailable</span>';
+      } else if (attemptedSymbols.has(pos.symbol)) {
         priceCell = '<span style="color:#f0ad4e">retrying...</span>';
       } else {
         priceCell = '<span style="color:#4a9eff">loading...</span>';
       }
     } else {
-      priceCell = fmtPrice(price) + delayMarkHtml(q, pos.symbol);
+      priceCell = (q.priceEstimated ? '~' : '') + fmtPrice(price) + delayMarkHtml(q, pos.symbol);
     }
 
     // Compute alertTriggered once per row; reused by rowClass and the bell icon
@@ -7440,8 +7597,12 @@ function updatePriceCells() {
           // light tick can't silently strip the "D" a full render put there and
           // repaint a delayed price as though it were live.
           const mark = delayMarkHtml(q, sym);
-          if (price == null) td.textContent = '\u2014';
-          else if (mark) td.innerHTML = fmtPrice(price) + mark;
+          // No price: keep what the full render drew there ("retrying...",
+          // "unavailable", "Unknown ticker"), as the mobile patch does. Writing
+          // a dash erased it on the first light tick, leaving a row that looked
+          // empty rather than one that said why.
+          if (price == null) { /* leave the placeholder */ }
+          else if (mark) td.innerHTML = (q.priceEstimated ? '~' : '') + fmtPrice(price) + mark;
           else td.textContent = fmtPrice(price);
           break;
         }
@@ -7546,8 +7707,9 @@ function updateMobileCardPrices() {
       // Mirror the desktop patch: keep the cheap textContent path, and only
       // reach for innerHTML when a delay marker needs to survive the tick.
       const mark = delayMarkHtml(q, sym);
-      if (mark) priceEl.innerHTML = '$' + fmtPrice(price) + mark;
-      else priceEl.textContent = '$' + fmtPrice(price);
+      const est = q.priceEstimated ? '~' : '';
+      if (mark) priceEl.innerHTML = est + '$' + fmtPrice(price) + mark;
+      else priceEl.textContent = est + '$' + fmtPrice(price);
       applySignClass(priceEl, change);
     }
 
@@ -7993,13 +8155,15 @@ function renderMobileCards() {
       priceHtml = '<span class="error-text">Unknown</span>';
     } else if (price == null) {
       // Any attempted symbol without a price is retrying, not loading (see desktop)
-      if (attemptedSymbols.has(pos.symbol)) {
+      if (_isUnavailableNow(pos.symbol)) {
+        priceHtml = '<span style="color:#888" title="' + escAttr(_UNAVAILABLE_TIP) + '">unavailable</span>';
+      } else if (attemptedSymbols.has(pos.symbol)) {
         priceHtml = '<span style="color:#f0ad4e">retrying...</span>';
       } else {
         priceHtml = '<span style="color:#4a9eff">loading...</span>';
       }
     } else {
-      priceHtml = '$' + fmtPrice(price) + delayMarkHtml(q, pos.symbol);
+      priceHtml = (q.priceEstimated ? '~' : '') + '$' + fmtPrice(price) + delayMarkHtml(q, pos.symbol);
     }
 
     // After hours — hidden during the regular session (stale otherwise)
@@ -9936,7 +10100,7 @@ function _applyStreamTrades(latest, source) {
     // an earlier delayed_sip fill recorded on this row. 0 asserts
     // live rather than merely unsetting it (see makeEmptyQuote).
     q.delayedBy = 0; q.delayedNote = null;
-    q.tokenNote = null; // a real trade in the stock itself replaces any token stand-in
+    q.tokenNote = null; q.priceEstimated = false; // a real trade in the stock itself replaces any token stand-in
     wsLastTradeTime[sym] = Date.now();
     updated = true;
   }
@@ -10587,7 +10751,7 @@ function _applyRealtimeCommodity(q, sym, rt) {
     if (q.dayLow != null && q.price < q.dayLow) q.dayLow = q.price;
     if (!q.name || q.name === sym) q.name = commodityName(sym);
     q.delayedBy = 0; q.delayedNote = null;
-    q.tokenNote = rt.note || null;   // set for a perp stand-in, see COMMODITY_PERP_SYMBOL
+    q.tokenNote = rt.note || null; q.priceEstimated = false;   // set for a perp stand-in, see COMMODITY_PERP_SYMBOL
     q._lastUpdate = Date.now();
     return;
   }
@@ -10608,7 +10772,7 @@ function _applyRealtimeCommodity(q, sym, rt) {
   // is live", so delayMarkHtml won't fall back to marking it delayed on the
   // grounds that it is a futures symbol.
   q.delayedBy = 0; q.delayedNote = null;
-  q.tokenNote = null;
+  q.tokenNote = null; q.priceEstimated = false;
   q._lastUpdate = Date.now();
 }
 
