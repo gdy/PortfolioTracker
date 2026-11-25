@@ -13,7 +13,7 @@
   an arbitrary server. Adding a data source means adding its host here too;
   a missing host fails as a CSP violation in the console, not silently.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://gdy.goatcounter.com; font-src 'self' data:; connect-src 'self' https://finnhub.io wss://ws.finnhub.io https://data.alpaca.markets wss://stream.data.alpaca.markets https://api.coingecko.com https://api.exchange.coinbase.com https://api.binance.us https://api.kraken.com https://api.gold-api.com https://api.hyperliquid.xyz https://financialmodelingprep.com https://query1.finance.yahoo.com https://query2.finance.yahoo.com https://api.allorigins.win; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://gdy.goatcounter.com; font-src 'self' data:; connect-src 'self' https://finnhub.io wss://ws.finnhub.io https://data.alpaca.markets wss://stream.data.alpaca.markets https://api.coingecko.com https://api.exchange.coinbase.com https://api.binance.us https://api.kraken.com https://api.gold-api.com https://api.hyperliquid.xyz https://api.frankfurter.dev https://financialmodelingprep.com https://query1.finance.yahoo.com https://query2.finance.yahoo.com https://api.allorigins.win; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Static Portfolio Tracker</title>
 <meta name="description" content="A real-time portfolio tracker for stocks, crypto, and commodities in a single static HTML file. No server, no build step, no dependencies, no account — your positions never leave your browser.">
@@ -215,7 +215,7 @@
     background: #0f0f1f;
     padding: 8px 12px;
     display: flex;
-    gap: 30px;
+    gap: 8px 24px;
     border-bottom: 1px solid #222;
     font-size: 13px;
     flex-wrap: wrap;
@@ -326,11 +326,28 @@
   td.pos::before,
   .summary-value.pos::before,
   .mv-val.pos::before,
-  .mobile-detail-value.pos::before { content: "\25B2\00A0"; font-size: 0.8em; opacity: 0.75; }
+  .mobile-detail-value.pos::before,
+  .mobile-card-price.pos::before,
+  .mobile-card-change.pos::before { content: "\25B2\00A0"; font-size: 0.8em; opacity: 0.75; }
   td.neg::before,
   .summary-value.neg::before,
   .mv-val.neg::before,
-  .mobile-detail-value.neg::before { content: "\25BC\00A0"; font-size: 0.8em; opacity: 0.75; }
+  .mobile-detail-value.neg::before,
+  .mobile-card-price.neg::before,
+  .mobile-card-change.neg::before { content: "\25BC\00A0"; font-size: 0.8em; opacity: 0.75; }
+  /* Anything that can explain itself: dotted underline, help cursor, and a
+     tooltip (#why-tip) on hover, focus or tap. */
+  .why { cursor: help; text-decoration: underline dotted rgba(160,160,190,0.55); text-underline-offset: 3px; }
+  .why:focus-visible { outline: 1px solid #4a9eff; outline-offset: 2px; border-radius: 2px; }
+  #why-tip {
+    position: fixed; z-index: 7000; display: none; max-width: min(320px, calc(100vw - 24px));
+    background: #1a1a34; border: 1px solid #3a3a60; border-radius: 6px; padding: 8px 10px;
+    font-size: 11.5px; line-height: 1.45; color: #d8d8e8; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    white-space: normal; pointer-events: none;
+  }
+  #why-tip b { color: #fff; }
+  /* The currency a foreign listing is quoted in, after its price. */
+  .ccy { font-size: 0.75em; color: #8a8aa8; margin-left: 3px; letter-spacing: 0.02em; }
 
   /* Focus ring for keyboard users — visible on dark theme, not shown on mouse
      clicks thanks to :focus-visible. */
@@ -857,6 +874,28 @@
     padding: 10px 12px;
   }
   .alloc-panel-donut { flex: 1 1 470px; max-width: 560px; }
+  /* Panel header: drag handle, title, (stat), hide button. */
+  .alloc-panel-head { display: flex; align-items: center; gap: 6px; min-height: 22px; min-width: 0; }
+  .alloc-panel-head .alloc-panel-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .alloc-panel-head .vh-stat { flex: none; }
+  .ap-handle, .ap-hide {
+    flex: none; background: none; border: none; color: #55557a; cursor: grab; padding: 0;
+    width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 3px; font-size: 14px;
+    touch-action: none; font-family: inherit;
+  }
+  .ap-hide { cursor: pointer; font-size: 16px; }
+  .ap-handle:hover, .ap-hide:hover, .ap-handle:focus-visible, .ap-hide:focus-visible { color: #d8d8e8; background: rgba(255,255,255,0.06); }
+  .alloc-panel.ap-dragging { opacity: 0.45; }
+  .alloc-panel.ap-drop-before { box-shadow: -3px 0 0 #4a9eff; }
+  .alloc-panel.ap-drop-after { box-shadow: 3px 0 0 #4a9eff; }
+  .alloc-panel.ap-hidden { display: none !important; }
+  /* Every chart hidden: no empty band; the "N hidden" button brings them back. */
+  .allocation-wrap.ap-all-hidden { display: none; }
+  /* Right after Positions, not pushed to the far edge: on a wide screen the
+     chart buttons belong next to the numbers, not 2,000px away from them. */
+  .summary-actions { display: flex; align-items: center; gap: 6px; margin-left: 12px; }
+  .summary-actions .alloc-toggle { margin-left: 0; }
+  .alloc-hidden-btn { color: #a8a8c0; border-style: dashed; }
   .alloc-panel-title {
     font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
     color: #6a6a85; padding-left: 2px; white-space: nowrap;
@@ -886,7 +925,7 @@
   .mv-val { text-align: right; font-variant-numeric: tabular-nums; }
 
   /* ---- Exposure by asset class: stacked bar + rows ---- */
-  .ac-bar { display: flex; height: 16px; border-radius: 3px; overflow: hidden; background: #16162c; }
+  .ac-bar { display: flex; gap: 2px; height: 16px; border-radius: 3px; overflow: hidden; background: #12122a; }
   /* Segments and rows cross-highlight each other on hover/tap, matching the
      donut<->legend pairing so all three panels behave the same way. */
   .ac-seg { min-width: 2px; cursor: pointer; transition: filter 0.15s ease; }
@@ -920,6 +959,19 @@
   @keyframes alloc-sweep { from { opacity: 0; transform: rotate(-18deg); } to { opacity: 1; transform: rotate(0deg); } }
   .alloc-enter { animation: alloc-sweep 0.35s ease-out; transform-box: fill-box; transform-origin: center; }
   @media (prefers-reduced-motion: reduce) { .alloc-enter { animation: none; } }
+  /* ---- Value over time: its own full-width row under the other three ---- */
+  .alloc-panel.alloc-panel-history { flex: 1 1 100%; max-width: 1396px; }
+  .vh-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .vh-stat { font-size: 11px; color: #8888a0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #alloc-history { position: relative; height: 150px; touch-action: pan-y; }
+  #alloc-history.vh-empty { height: auto; }   /* just the message: no chart-sized gap */
+  #alloc-history svg { display: block; width: 100%; height: 150px; overflow: visible; }
+  .vh-grid { stroke: #22223a; stroke-width: 1; }
+  .vh-axis { fill: #6a6a85; font-size: 10px; font-family: inherit; }
+  .vh-line { fill: none; stroke: #4a9eff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .vh-area { fill: #4a9eff; opacity: 0.08; }
+  .vh-dot { fill: #4a9eff; stroke: #12122a; stroke-width: 2; }
+  .vh-cross { stroke: #55557a; stroke-width: 1; stroke-dasharray: 2 3; }
   #alloc-tooltip {
     position: absolute; pointer-events: none; display: none; z-index: 5;
     background: #1a1a32; border: 1px solid #444; border-radius: 5px;
@@ -1021,63 +1073,59 @@
   /* Make the clickable symbol text discoverable without disrupting the row. */
   .sym-link { cursor: pointer; }
   .sym-link:hover { text-decoration: underline; }
-  /* Analyst rating popover — wider than the alert popover so the breakdown bar reads cleanly */
+  /* ---- Analyst rating popover ----
+     A floating surface, so the softer 6px radius. Width follows the viewport
+     on a phone. Colors run green (buy) through a neutral gray (hold) to red
+     (sell) - a diverging scale with a neutral midpoint - and every bucket is
+     also labelled, so nothing is told by color alone. */
   .analyst-popover {
-    position: fixed; background: #12122a; border: 1px solid #444;
-    border-radius: 6px; padding: 14px; z-index: 6000; width: 280px;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-    color: #ccc; font-size: 12px;
+    position: fixed; z-index: 6000; width: min(320px, calc(100vw - 24px));
+    background: #13132b; border: 1px solid #34345a; border-radius: 6px;
+    box-shadow: 0 10px 32px rgba(0,0,0,0.55); color: #c8c8da; font-size: 12px;
+    padding: 14px 16px 12px;
   }
-  /* padding-right reserves space for the absolute-positioned close button so the
-     period text on the right never crowds the × icon */
-  .analyst-popover .ap-header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; padding-right: 18px; }
-  .analyst-popover .ap-sym { color: #fff; font-size: 14px; font-weight: bold; }
-  .analyst-popover .ap-period { color: #666; font-size: 10px; }
-  .analyst-popover .ap-rating-line { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-  .analyst-popover .ap-rating-label { font-size: 16px; font-weight: bold; }
-  .analyst-popover .ap-rating-label.pos { color: #6f6; }
-  .analyst-popover .ap-rating-label.neg { color: #f66; }
-  .analyst-popover .ap-rating-label.neutral { color: #ddd; }
-  .analyst-popover .ap-score { font-size: 11px; color: #888; }
-  /* Score scale bar — 1 (left, green) to 5 (right, red), with marker for the symbol's mean */
-  .analyst-popover .ap-scale {
-    position: relative; height: 8px; border-radius: 4px;
-    background: linear-gradient(to right, #2a8a48 0%, #6a8a2a 25%, #999 50%, #aa6a2a 75%, #b04040 100%);
-    margin-bottom: 4px;
-  }
-  .analyst-popover .ap-scale-marker {
-    position: absolute; top: -3px; width: 2px; height: 14px;
-    background: #fff; box-shadow: 0 0 4px rgba(255,255,255,0.8);
-  }
-  .analyst-popover .ap-scale-ticks { display: flex; justify-content: space-between; font-size: 9px; color: #666; margin-bottom: 12px; }
-  /* Stacked breakdown bar — each segment width proportional to that bucket's share */
-  .analyst-popover .ap-breakdown-bar {
-    display: flex; height: 14px; border-radius: 3px; overflow: hidden; margin-bottom: 6px;
-    background: #1a1a30;
-  }
-  .analyst-popover .ap-breakdown-bar > span {
-    display: block; min-width: 0;
-    transition: filter 0.15s;
-  }
-  .analyst-popover .ap-breakdown-bar > span:hover { filter: brightness(1.3); }
-  .analyst-popover .ap-bucket-strongbuy { background: #2a9a4c; }
-  .analyst-popover .ap-bucket-buy       { background: #6fc04a; }
-  .analyst-popover .ap-bucket-hold      { background: #888; }
-  .analyst-popover .ap-bucket-sell      { background: #d07a2a; }
-  .analyst-popover .ap-bucket-strongsell{ background: #c04040; }
-  .analyst-popover .ap-breakdown-list {
-    display: grid; grid-template-columns: 1fr auto auto; gap: 2px 10px;
-    font-size: 11px; margin-top: 6px;
-  }
-  .analyst-popover .ap-breakdown-list .ap-bucket-name { color: #aaa; }
-  .analyst-popover .ap-breakdown-list .ap-bucket-count { color: #fff; text-align: right; min-width: 28px; }
-  .analyst-popover .ap-breakdown-list .ap-bucket-pct { color: #666; text-align: right; min-width: 36px; }
-  .analyst-popover .ap-meta { font-size: 10px; color: #666; margin-top: 8px; padding-top: 8px; border-top: 1px solid #2a2a44; }
+  .analyst-popover .ap-header { display: flex; align-items: baseline; gap: 8px; padding-right: 26px; min-width: 0; }
+  .analyst-popover .ap-sym { color: #fff; font-size: 15px; font-weight: bold; flex: none; }
+  .analyst-popover .ap-name { color: #8a8aa8; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .analyst-popover .ap-close {
-    position: absolute; top: -4px; right: -2px;   /* glyph stays at 6px / 8px; the padding is the tap target */
-    background: none; border: none; color: #666; font-size: 16px; cursor: pointer; padding: 10px; line-height: 1;
+    position: absolute; top: 2px; right: 2px; width: 40px; height: 40px;
+    background: none; border: none; color: #7a7a96; font-size: 18px; line-height: 1; cursor: pointer; border-radius: 4px;
   }
-  .analyst-popover .ap-close:hover { color: #fff; }
+  .analyst-popover .ap-close:hover { color: #fff; background: rgba(255,255,255,0.06); }
+  .analyst-popover .ap-summary { display: flex; align-items: center; gap: 10px; margin: 12px 0 14px; flex-wrap: wrap; }
+  .analyst-popover .ap-badge {
+    font-size: 13px; font-weight: bold; letter-spacing: 0.02em; padding: 4px 10px; border-radius: 3px;
+    border: 1px solid currentColor;
+  }
+  .analyst-popover .ap-badge.r1 { color: #3ad07a; background: rgba(58,208,122,0.10); }
+  .analyst-popover .ap-badge.r2 { color: #8fd36a; background: rgba(143,211,106,0.10); }
+  .analyst-popover .ap-badge.r3 { color: #c2c2d4; background: rgba(194,194,212,0.08); }
+  .analyst-popover .ap-badge.r4 { color: #f0a060; background: rgba(240,160,96,0.10); }
+  .analyst-popover .ap-badge.r5 { color: #ff6b6b; background: rgba(255,107,107,0.10); }
+  .analyst-popover .ap-score { color: #8a8aa8; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .analyst-popover .ap-score b { color: #e8e8f0; font-weight: bold; }
+  /* Five zones with 2px gaps; the pointer sits on the mean score. */
+  .analyst-popover .ap-scale { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; height: 6px; margin-top: 14px; }
+  .analyst-popover .ap-scale > i { display: block; border-radius: 2px; opacity: 0.85; }
+  .analyst-popover .ap-scale-marker {
+    position: absolute; top: -11px; width: 0; height: 0; transform: translateX(-6px);
+    border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid #fff;
+    filter: drop-shadow(0 0 2px rgba(0,0,0,0.8));
+  }
+  .analyst-popover .ap-scale-ticks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin: 5px 0 14px; }
+  .analyst-popover .ap-scale-ticks span { font-size: 9px; color: #6a6a85; text-align: center; white-space: nowrap; }
+  .analyst-popover .ap-section { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #6a6a85; margin-bottom: 6px; }
+  .analyst-popover .ap-rows { display: grid; grid-template-columns: 74px 1fr 26px 34px; gap: 5px 8px; align-items: center; }
+  .analyst-popover .ap-row-name { color: #a8a8c0; font-size: 11px; white-space: nowrap; }
+  .analyst-popover .ap-row-track { height: 8px; background: #1c1c38; border-radius: 2px; overflow: hidden; }
+  .analyst-popover .ap-row-fill { display: block; height: 100%; border-radius: 2px; }
+  .analyst-popover .ap-row-count { color: #e8e8f0; text-align: right; font-variant-numeric: tabular-nums; }
+  .analyst-popover .ap-row-pct { color: #6a6a85; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .analyst-popover .ap-zero { opacity: 0.45; }
+  .analyst-popover .z1 { background: #2fbf6e; } .analyst-popover .z2 { background: #84c95e; }
+  .analyst-popover .z3 { background: #8a8aa2; } .analyst-popover .z4 { background: #e0904f; }
+  .analyst-popover .z5 { background: #e85a5a; }
+  .analyst-popover .ap-meta { font-size: 10px; color: #6a6a85; margin-top: 12px; padding-top: 9px; border-top: 1px solid #262646; line-height: 1.5; }
   @keyframes alertPulse { 0%,100% { box-shadow: none; } 50% { box-shadow: inset 0 0 12px rgba(255,200,0,0.15); } }
   .alert-triggered {
     background: rgba(255,200,0,0.06) !important;
@@ -1290,6 +1338,18 @@
     .alloc-panel-body, .alloc-stack { flex: 0 0 auto; }
     .ac-foot { margin-top: 10px; }
     .alloc-panel-donut .alloc-panel-body { flex-direction: column; gap: 12px; }
+    .alloc-panel.alloc-panel-history { flex: 0 0 auto; }
+    .alloc-panel.ap-drop-before { box-shadow: 0 -3px 0 #4a9eff; }
+    .alloc-panel.ap-drop-after { box-shadow: 0 3px 0 #4a9eff; }
+    .ap-handle, .ap-hide { width: 36px; height: 36px; line-height: 36px; font-size: 18px; margin: -6px 0; }
+    /* The value-history stat drops to its own line, so the hide button never
+       gets pushed off a narrow phone (320px) by "Since Sep 26: +$2,743.60...". */
+    .alloc-panel-head { flex-wrap: wrap; }
+    .alloc-panel-head .ap-hide { order: 2; }
+    .alloc-panel-head .vh-stat { order: 3; flex: 1 1 100%; padding-left: 42px; white-space: normal; }
+    /* Long tooltips (the value-history one) wrap on a phone instead of running off-screen. */
+    #alloc-tooltip { white-space: normal; max-width: calc(100vw - 40px); }
+    .vh-head { flex-wrap: wrap; }
 
     /* Hide table, show cards */
     .table-wrap { display: none; }
@@ -1463,6 +1523,8 @@
       padding: 10px 14px;
       font-size: 13px;
     }
+    /* The chart buttons share the cell beside Positions. */
+    .summary-actions { margin-left: 0; justify-content: flex-end; flex-wrap: wrap; }
     .summary-item:last-child {
       grid-column: 1 / -1;
       text-align: center;
@@ -1554,6 +1616,13 @@
     }
   }
 
+  /* Folding phones' cover screens (Galaxy Z Fold 344px, the original Fold
+     280px): two chart buttons no longer fit beside Positions and stacked into a
+     tall cell, so they take a row of their own, side by side. */
+  @media (max-width: 350px) {
+    .summary-actions { grid-column: 1 / -1; justify-content: stretch; flex-wrap: nowrap; }
+    .summary-actions .alloc-toggle { flex: 1 1 0; }
+  }
   /* Extra small screens (iPhone SE, etc.) */
   @media (max-width: 380px) {
     .toolbar { padding: 8px; gap: 6px; }
@@ -1695,24 +1764,14 @@
   </div>
 </div>
 
-<!-- Analyst Rating Popover -->
-<div class="analyst-popover" id="analyst-popover" style="display:none;" onclick="event.stopPropagation()">
+<!-- Analyst Rating Popover (filled in by openAnalystPopover) -->
+<div class="analyst-popover" id="analyst-popover" style="display:none;" onclick="event.stopPropagation()" role="dialog" aria-labelledby="ap-sym">
   <button class="ap-close" onclick="_closeAnalystPopover()" title="Close" aria-label="Close analyst ratings">&#215;</button>
   <div class="ap-header">
     <span class="ap-sym" id="ap-sym"></span>
-    <span class="ap-period" id="ap-period"></span>
+    <span class="ap-name" id="ap-name"></span>
   </div>
-  <div class="ap-rating-line">
-    <span class="ap-rating-label" id="ap-rating-label"></span>
-    <span class="ap-score" id="ap-score"></span>
-  </div>
-  <div class="ap-scale"><div class="ap-scale-marker" id="ap-scale-marker"></div></div>
-  <div class="ap-scale-ticks"><span>Strong Buy</span><span>Hold</span><span>Strong Sell</span></div>
-  <div id="ap-breakdown-section">
-    <div class="ap-breakdown-bar" id="ap-breakdown-bar"></div>
-    <div class="ap-breakdown-list" id="ap-breakdown-list"></div>
-  </div>
-  <div class="ap-meta" id="ap-meta"></div>
+  <div id="ap-body"></div>
 </div>
 
 <!-- Alert Popover -->
@@ -1730,6 +1789,11 @@
     <button class="btn btn-add" onclick="saveAlertFromPopover()" style="flex:1; font-size:11px; padding:4px;">Set</button>
     <button class="btn" onclick="clearAlertFromPopover()" style="flex:1; font-size:11px; padding:4px;">Clear</button>
   </div>
+</div>
+
+<div class="row-menu" id="alloc-hidden-menu" style="display:none;" onclick="event.stopPropagation()" role="menu" aria-label="Hidden charts">
+  <div class="row-menu-sym">Hidden charts</div>
+  <div id="alloc-hidden-items"></div>
 </div>
 
 <div class="row-menu" id="row-menu" style="display:none;" onclick="event.stopPropagation()">
@@ -1785,7 +1849,7 @@
         <button class="btn btn-welcome-toggle" id="welcome-toggle-btn" onclick="showWelcomeBanner(true)" style="font-size:11px; padding:2px 10px;">Show Welcome Guide</button>
         <button class="btn" onclick="loadSampleData()" style="font-size:11px; padding:2px 10px;">Load Sample Data</button>
         <button class="btn" onclick="exportSettings()" style="font-size:11px; padding:2px 10px;" title="The exported file contains your API keys and secret &mdash; don&rsquo;t share it or attach it to an issue">Export Settings</button>
-        <label class="btn" style="font-size:11px; padding:2px 10px; cursor:pointer;">Import Settings<input type="file" accept=".json" onchange="importSettings(this.files[0])" style="display:none;" /></label>
+        <label class="btn" style="font-size:11px; padding:2px 10px; cursor:pointer;">Import Settings<input type="file" accept=".json" onchange="importSettings(this.files[0]); this.value = ''" style="display:none;" /></label>
         <span class="save-confirm" id="confirm-settings-io">&#10003; Done</span>
       </div>
       <div style="display:flex; align-items:center; gap:8px; margin-top:4px; flex-wrap:wrap;">
@@ -1812,7 +1876,7 @@
       <div class="welcome-section">Getting started</div>
       <div class="step">
         <span class="step-num">&bull;</span>
-        <span><strong>Add a ticker</strong> &mdash; Type a symbol (e.g. AAPL, BTC) into the ticker box in the toolbar and click <strong>Add</strong>.</span>
+        <span><strong>Add a ticker</strong> &mdash; Type a symbol (e.g. AAPL, BTC, GOLD, or a currency like JPY) into the ticker box in the toolbar and click <strong>Add</strong>. Foreign listings (VOD.L, SHOP.TO) are shown in their own currency and counted in dollars.</span>
       </div>
       <div class="step">
         <span class="step-num">&bull;</span>
@@ -1837,7 +1901,7 @@
         <span class="step-num">3.</span>
         <span><span class="key-name">FMP</span> (optional) &mdash; Only useful if you already have a key from before September 2025, when FMP retired the endpoints this app uses for newer free plans. Adds one more quote fallback.</span>
       </div>
-      <p class="welcome-note" style="margin-top:12px; margin-bottom:0;">Without any key, live prices still work: crypto from Alpaca (no key needed), CoinGecko, Coinbase and Kraken; about 170 large US stocks and ETFs from their tokens on Kraken; metals from a spot feed and crude, Brent and natural gas from contracts that track them; other stocks and agricultural commodities from Yahoo Finance, refreshed less often. A free Alpaca or FinnHub key gives every US stock its real price and unlocks real-time streaming, and FinnHub adds full fundamentals. A superscript <span class="delay-mark" style="cursor:default">D</span> next to a price means that source serves it on a delay; a <span class="delay-mark" style="cursor:default">T</span> means it is the price of a token or contract that tracks it, with the details in its tooltip.</p>
+      <p class="welcome-note" style="margin-top:12px; margin-bottom:0;">Without any key, live prices still work: crypto from Alpaca (no key needed), CoinGecko, Coinbase and Kraken; about 170 large US stocks and ETFs from their tokens on Kraken; metals from a spot feed and crude, Brent and natural gas from contracts that track them; currencies from Kraken and the ECB&rsquo;s daily rates; other stocks and agricultural commodities from Yahoo Finance, refreshed less often. A free Alpaca or FinnHub key gives every US stock its real price and unlocks real-time streaming, and FinnHub adds full fundamentals. A superscript <span class="delay-mark" style="cursor:default">D</span> next to a price means that source serves it on a delay; a <span class="delay-mark" style="cursor:default">T</span> means it is the price of a token or contract that tracks it, with the details in its tooltip.</p>
 
       <div class="welcome-tips" id="welcome-tips">
         <button type="button" class="welcome-tips-summary" aria-label="Tips and shortcuts" aria-expanded="false" aria-controls="welcome-tips-body" onclick="toggleWelcomeTips(this)"><span class="welcome-tips-arrow">&#9656;</span> <strong style="color:#e0e0e0;">Tips &amp; shortcuts</strong> <span style="color:#666; font-weight:normal; font-size:11px;">8 things worth knowing</span></button>
@@ -1856,7 +1920,7 @@
           </div>
           <div class="step">
             <span class="step-num">&bull;</span>
-            <span><strong>Analytics charts</strong> &mdash; Click <strong>Show Charts</strong> in the summary bar (next to Positions) to toggle a live panel with allocation by position, the day's biggest movers, and exposure by asset class.</span>
+            <span><strong>Analytics charts</strong> &mdash; Click <strong>Show Charts</strong> in the summary bar (next to Positions) to toggle a live panel with allocation by position, the day's biggest movers, exposure by asset class, and your portfolio's value over time (one point a day, kept in this browser).</span>
           </div>
           <div class="step">
             <span class="step-num">&bull;</span>
@@ -1883,6 +1947,8 @@
       </div>
   </div>
 </div>
+
+<div id="why-tip" role="tooltip"></div>
 
 <div class="status-bar" role="status" aria-live="polite" aria-atomic="true">
   <span id="status-text">Ready</span>
@@ -1920,26 +1986,52 @@
     <span class="summary-label">Positions:</span>
     <span class="summary-value" id="total-positions">0</span>
   </div>
-  <button class="alloc-toggle" id="alloc-toggle" onclick="toggleAllocationChart()" style="display:none;" aria-label="Toggle portfolio analytics charts">Show Charts</button>
+  <div class="summary-actions">
+    <button class="alloc-toggle" id="alloc-toggle" onclick="toggleAllocationChart()" style="display:none;" aria-label="Toggle portfolio analytics charts">Show Charts</button>
+    <!-- Hidden charts come back from here: one button in the summary row instead
+         of a row of its own under the charts. -->
+    <button class="alloc-toggle alloc-hidden-btn" id="alloc-hidden-btn" type="button" style="display:none;" aria-haspopup="true" aria-expanded="false" onclick="openHiddenChartsMenu(this, event)"></button>
+  </div>
 </div>
 
 <div class="slide-wrap" id="allocation-slide">
   <div class="slide-inner">
     <div id="allocation-wrap" class="allocation-wrap">
-      <div class="alloc-panel alloc-panel-donut">
-        <div class="alloc-panel-title">Allocation by position</div>
+      <div class="alloc-panel alloc-panel-donut" data-panel="donut">
+        <div class="alloc-panel-head">
+          <button type="button" class="ap-handle" draggable="true" data-move="donut" aria-label="Move the Allocation by position chart (drag, or use the arrow keys)" title="Drag to reorder">&#10303;</button>
+          <div class="alloc-panel-title">Allocation by position</div>
+          <button type="button" class="ap-hide" onclick="setChartPanelHidden('donut', true)" aria-label="Hide the Allocation by position chart" title="Hide this chart">&#215;</button>
+        </div>
         <div class="alloc-panel-body">
           <div id="allocation-chart"></div>
           <div id="allocation-legend" class="allocation-legend"></div>
         </div>
       </div>
-      <div class="alloc-panel">
-        <div class="alloc-panel-title">Today's movers</div>
+      <div class="alloc-panel" data-panel="movers">
+        <div class="alloc-panel-head">
+          <button type="button" class="ap-handle" draggable="true" data-move="movers" aria-label="Move the Today&#39;s movers chart (drag, or use the arrow keys)" title="Drag to reorder">&#10303;</button>
+          <div class="alloc-panel-title">Today&#39;s movers</div>
+          <button type="button" class="ap-hide" onclick="setChartPanelHidden('movers', true)" aria-label="Hide the Today&#39;s movers chart" title="Hide this chart">&#215;</button>
+        </div>
         <div id="alloc-movers" class="alloc-stack"></div>
       </div>
-      <div class="alloc-panel">
-        <div class="alloc-panel-title">Exposure by asset class</div>
+      <div class="alloc-panel" data-panel="classes">
+        <div class="alloc-panel-head">
+          <button type="button" class="ap-handle" draggable="true" data-move="classes" aria-label="Move the Exposure by asset class chart (drag, or use the arrow keys)" title="Drag to reorder">&#10303;</button>
+          <div class="alloc-panel-title">Exposure by asset class</div>
+          <button type="button" class="ap-hide" onclick="setChartPanelHidden('classes', true)" aria-label="Hide the Exposure by asset class chart" title="Hide this chart">&#215;</button>
+        </div>
         <div id="alloc-classes" class="alloc-stack"></div>
+      </div>
+      <div class="alloc-panel alloc-panel-history" data-panel="history">
+        <div class="alloc-panel-head">
+          <button type="button" class="ap-handle" draggable="true" data-move="history" aria-label="Move the Value over time chart (drag, or use the arrow keys)" title="Drag to reorder">&#10303;</button>
+          <div class="alloc-panel-title">Value over time</div>
+          <div class="vh-stat" id="alloc-history-stat"></div>
+          <button type="button" class="ap-hide" onclick="setChartPanelHidden('history', true)" aria-label="Hide the Value over time chart" title="Hide this chart">&#215;</button>
+        </div>
+        <div id="alloc-history" role="img" aria-label="Portfolio market value over time"></div>
       </div>
       <!-- Tooltip stays a direct child of the wrap: it's absolutely positioned
            against it, and the wrap is the delegation root for hover/click. -->
@@ -2002,6 +2094,31 @@
 </div>
 
 <script>
+// ==================== STORAGE ====================
+// Everything the app keeps lives in localStorage - but a browser can refuse it
+// outright (Chrome with cookies blocked for the site, some embedded or locked-
+// down browsers), and then merely READING localStorage throws. The first read
+// used to be at boot, so the whole app died on a blank table. In that case the
+// app runs on an in-memory store instead: everything works, nothing is kept
+// after the tab closes, and a notice says so (see the end of the script).
+const appStorage = (() => {
+  try {
+    const ls = window.localStorage;
+    const probe = '__stonks_probe__';
+    ls.setItem(probe, '1'); ls.removeItem(probe);
+    return ls;
+  } catch (_) {
+    const mem = new Map();
+    return {
+      __memoryOnly: true,
+      getItem: k => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => { mem.set(k, String(v)); },
+      removeItem: k => { mem.delete(k); },
+      clear: () => mem.clear(),
+    };
+  }
+})();
+
 // ==================== EASTER EGG ====================
 (function() {
   const phrase = 'grant is nice with it';
@@ -2234,6 +2351,11 @@ function makeEmptyQuote(sym) {
     // it is shown as an estimate ("~"). Travels with tokenNote everywhere.
     priceEstimated: false,
     _closeFromToken: false, // prevClose is the token's own 4 pm price, not the official close
+    // ISO code of the currency price/change/prevClose are quoted in, as the
+    // source reported it (Yahoo's "GBp" = pence). null means US dollars. Totals
+    // convert through it (see positionFigures); a foreign row used to be added
+    // to the dollar totals as if its yen or pence were dollars.
+    currency: null,
     _lastUpdate: null, // timestamp of last data update for this symbol
   };
 }
@@ -2272,12 +2394,12 @@ const HYDRATE_STRIP_FIELDS = [...STICKY_QUOTE_FIELDS,
 // value is corrupted, we return a hardcoded null/empty value rather than
 // crashing app boot. Wiping the corrupt key prevents repeated warnings.
 function lsGet(key, fallback) {
-  const raw = localStorage.getItem(key);
+  const raw = appStorage.getItem(key);
   if (raw != null) {
     try { return JSON.parse(raw); }
     catch (e) {
       console.warn('localStorage corrupted for key "' + key + '":', e);
-      try { localStorage.removeItem(key); } catch (_) {}
+      try { appStorage.removeItem(key); } catch (_) {}
     }
   }
   try { return JSON.parse(fallback); }
@@ -2295,7 +2417,7 @@ function lsGet(key, fallback) {
 let _lsQuotaWarned = false;
 function safeSet(key, value) {
   try {
-    localStorage.setItem(key, value);
+    appStorage.setItem(key, value);
     return true;
   } catch (e) {
     if (!_lsQuotaWarned) {
@@ -2318,7 +2440,7 @@ let errorSymbols = new Set(); // track symbols that failed to resolve
 // dozens of proxies × symbols, and most non-winners produce expected errors).
 // To enable verbose logging:  localStorage.setItem('stonks_debug','1')  then reload.
 const _DEBUG = (() => {
-  try { return localStorage.getItem('stonks_debug') === '1'; } catch (_) { return false; }
+  try { return appStorage.getItem('stonks_debug') === '1'; } catch (_) { return false; }
 })();
 function dbg(...args) { if (_DEBUG) console.warn(...args); }
 
@@ -2491,6 +2613,7 @@ function redo() {
 function _closeTopSurface() {
   const shown = id => { const el = document.getElementById(id); return !!el && el.style.display === 'block'; };
   const open = id => { const el = document.getElementById(id); return !!el && el.classList.contains('show'); };
+  if (shown('alloc-hidden-menu')) { _closeHiddenChartsMenu(); const b = document.getElementById('alloc-hidden-btn'); if (b) b.focus(); return true; }
   if (shown('col-menu')) { _closeColMenu(); return true; }
   if (shown('row-menu')) { _closeRowMenu(); return true; }
   if (shown('alert-popover')) { _closeAlertPopover(); return true; }
@@ -2535,7 +2658,7 @@ function _savePortfolioNow() {
   _savePortfolioTimer = null;
   safeSet('stonks_portfolio', JSON.stringify(portfolio));
   const all = lsGet('stonks_portfolios', '{}');
-  const name = localStorage.getItem('stonks_active_portfolio') || 'Default';
+  const name = appStorage.getItem('stonks_active_portfolio') || 'Default';
   if (!all[name]) all[name] = {};
   all[name].portfolio = portfolio;
   all[name].notes = notes;
@@ -2545,7 +2668,7 @@ function _saveNotesNow() {
   _saveNotesTimer = null;
   safeSet('stonks_notes', JSON.stringify(notes));
   const all = lsGet('stonks_portfolios', '{}');
-  const name = localStorage.getItem('stonks_active_portfolio') || 'Default';
+  const name = appStorage.getItem('stonks_active_portfolio') || 'Default';
   if (!all[name]) all[name] = {};
   all[name].notes = notes;
   safeSet('stonks_portfolios', JSON.stringify(all));
@@ -2579,7 +2702,7 @@ function saveNotes() {
 // would repaint a 15-minute-delayed number as if it were live.
 const _PERSIST_QUOTE_FIELDS = ['symbol', 'name', 'price', 'change', 'changePct', 'prevClose',
   'open', 'dayHigh', 'dayLow', 'volume', 'bid', 'ask', 'bidEstimated', 'askEstimated',
-  'delayedBy', 'delayedNote', 'tokenNote', 'priceEstimated', '_closeFromToken', '_lastUpdate'];
+  'delayedBy', 'delayedNote', 'tokenNote', 'priceEstimated', '_closeFromToken', 'currency', '_lastUpdate'];
 function _saveQuotesNow() {
   _saveQuotesTimer = null;
   const syms = portfolio.map(p => p.symbol);
@@ -2593,7 +2716,7 @@ function _saveQuotesNow() {
     }
   }
   if (Object.keys(slim).length > 0) safeSet('stonks_quotes', JSON.stringify(slim));
-  else { try { localStorage.removeItem('stonks_quotes'); } catch (_) {} }
+  else { try { appStorage.removeItem('stonks_quotes'); } catch (_) {} }
 }
 function saveQuotes() {
   if (_saveQuotesTimer) clearTimeout(_saveQuotesTimer);
@@ -2681,7 +2804,7 @@ function flashConfirm(id) {
 function saveApiKey() {
   const key = document.getElementById('finnhub-key').value.trim();
   if (key) safeSet('stonks_finnhub_key', key);
-  else localStorage.removeItem('stonks_finnhub_key');
+  else appStorage.removeItem('stonks_finnhub_key');
   _closeWelcome(); // restores focus + syncs the Settings toggle label
   flashConfirm('confirm-finnhub');
   // Reconnect WebSocket with new key
@@ -2689,15 +2812,15 @@ function saveApiKey() {
   wsSubscribedSymbols.clear();
   refreshAll().catch(e => console.warn('refreshAll failed:', e)).then(() => connectFinnhubWebSocket());
 }
-function getApiKey() { return localStorage.getItem('stonks_finnhub_key') || ''; }
+function getApiKey() { return appStorage.getItem('stonks_finnhub_key') || ''; }
 
 function saveAlpacaKeys() {
   const keyId = document.getElementById('alpaca-key-id').value.trim();
   const secret = document.getElementById('alpaca-secret').value.trim();
   if (keyId) safeSet('stonks_alpaca_key_id', keyId);
-  else localStorage.removeItem('stonks_alpaca_key_id');
+  else appStorage.removeItem('stonks_alpaca_key_id');
   if (secret) safeSet('stonks_alpaca_secret', secret);
-  else localStorage.removeItem('stonks_alpaca_secret');
+  else appStorage.removeItem('stonks_alpaca_secret');
   _closeWelcome(); // restores focus + syncs the Settings toggle label
   flashConfirm('confirm-alpaca');
   // New keys get a fresh attempt at the stream: drop any halt from the old ones.
@@ -2709,7 +2832,7 @@ function saveAlpacaKeys() {
   refreshAll().catch(e => console.warn('refreshAll failed:', e));
 }
 function getAlpacaKeys() {
-  return { keyId: localStorage.getItem('stonks_alpaca_key_id') || '', secret: localStorage.getItem('stonks_alpaca_secret') || '' };
+  return { keyId: appStorage.getItem('stonks_alpaca_key_id') || '', secret: appStorage.getItem('stonks_alpaca_secret') || '' };
 }
 // The keys to fetch data with: none once Alpaca has rejected them (see
 // _alpacaKeysRejected). getAlpacaKeys() still returns what is saved, for the form.
@@ -2719,12 +2842,12 @@ function alpacaDataKeys() {
 function saveFmpKey() {
   const key = document.getElementById('fmp-key').value.trim();
   if (key) safeSet('stonks_fmp_key', key);
-  else localStorage.removeItem('stonks_fmp_key');
+  else appStorage.removeItem('stonks_fmp_key');
   _closeWelcome(); // restores focus + syncs the Settings toggle label
   flashConfirm('confirm-fmp');
   refreshAll().catch(e => console.warn('refreshAll failed:', e));
 }
-function getFmpKey() { return localStorage.getItem('stonks_fmp_key') || ''; }
+function getFmpKey() { return appStorage.getItem('stonks_fmp_key') || ''; }
 
 // ==================== CRYPTO SYMBOL MAPPING ====================
 // Maps common crypto shorthand to Yahoo Finance format (XXX-USD)
@@ -2799,14 +2922,133 @@ function normalizeSymbolInput(raw) {
 function resolveSymbolInput(raw, keepTicker) {
   const s = normalizeSymbolInput(raw);
   if (/^[A-Z0-9]{1,10}\.US$/.test(s)) return { symbol: s.slice(0, -3), mappedFrom: null };
-  const mapped = keepTicker ? null : (CRYPTO_MAP[s] || COMMODITY_MAP[s]);
+  // A currency written as a pair is never ambiguous: JPYUSD, JPYUSD=X.
+  const pair = /^([A-Z]{3})USD(=X)?$/.exec(s);
+  if (pair && FX_SET.has(pair[1])) return { symbol: currencySymbol(pair[1]), mappedFrom: null };
+  const mapped = keepTicker ? null
+    : (CRYPTO_MAP[s] || COMMODITY_MAP[s] || (FX_SET.has(s) && !FX_NOT_SHORTHAND.has(s) ? currencySymbol(s) : null));
   return mapped ? { symbol: mapped, mappedFrom: s } : { symbol: s, mappedFrom: null };
 }
+
+// ---- Currencies as positions ----
+// A currency holding is a row like any other: ticker JPY (or JPYUSD), quantity
+// the number of yen, price the dollar value of one yen. It is stored as
+// "JPYUSD=X", Yahoo's spelling of the same rate. The codes are the ones the
+// ECB publishes a daily reference rate for (fetchFxRates); the six majors are
+// also quoted live on Kraken.
+const FX_NAMES = {
+  AUD: 'Australian Dollar', BRL: 'Brazilian Real', CAD: 'Canadian Dollar', CHF: 'Swiss Franc',
+  CNY: 'Chinese Yuan', CZK: 'Czech Koruna', DKK: 'Danish Krone', EUR: 'Euro', GBP: 'British Pound',
+  HKD: 'Hong Kong Dollar', HUF: 'Hungarian Forint', IDR: 'Indonesian Rupiah', ILS: 'Israeli Shekel',
+  INR: 'Indian Rupee', ISK: 'Icelandic Kr\u00f3na', JPY: 'Japanese Yen', KRW: 'South Korean Won',
+  MXN: 'Mexican Peso', MYR: 'Malaysian Ringgit', NOK: 'Norwegian Krone', NZD: 'New Zealand Dollar',
+  PHP: 'Philippine Peso', PLN: 'Polish Zloty', RON: 'Romanian Leu', SEK: 'Swedish Krona',
+  SGD: 'Singapore Dollar', THB: 'Thai Baht', TRY: 'Turkish Lira', ZAR: 'South African Rand',
+};
+const FX_SET = new Set(Object.keys(FX_NAMES));
+// Typed bare, these stay the stock: NOK is Nokia, far more often meant than the
+// krone. Enter NOKUSD for the currency. (JPY, HKD, INR, ILS and IDR are listed
+// tickers too, but obscure ones; they map to the currency like BTC maps to the
+// coin, with the same way back - see SHORTHAND_ALSO_LISTED.)
+const FX_NOT_SHORTHAND = new Set(['NOK']);
+function currencySymbol(code) { return code + 'USD=X'; }
+function currencyCodeOf(sym) {
+  const m = /^([A-Z]{3})USD=X$/.exec(sym || '');
+  return m && FX_SET.has(m[1]) ? m[1] : null;
+}
+function isCurrencySymbol(sym) { return currencyCodeOf(sym) != null; }
+// What to print where a symbol is shown: a currency row reads "JPY", not its
+// stored key "JPYUSD=X".
+function displaySymbol(sym) { return currencyCodeOf(sym) || sym; }
+
+// Company names for every stock Kraken lists a token for (plus GOOG), from
+// Yahoo, generated 2026-11-24. Without a key, names otherwise come only from
+// Yahoo through the public proxy, and while that is down - which lately is most
+// of the time - every row showed its ticker as its name. A real name from any
+// source still wins; this only fills the gap. Names of large companies rarely
+// change, but regenerate this when Kraken's listing grows.
+const STOCK_NAMES = {
+  "AAOI": "Applied Optoelectronics, Inc.", "AAPL": "Apple Inc.", "ABBV": "AbbVie Inc.", "ABT": "Abbott Laboratories",
+  "ACN": "Accenture plc", "ADBE": "Adobe Inc.", "AMAT": "Applied Materials, Inc.",
+  "AMBR": "Amber International Holding Limited", "AMD": "Advanced Micro Devices, Inc.", "AMZN": "Amazon.com, Inc.",
+  "ANET": "Arista Networks, Inc.", "ANT": "Anthropic, PBC", "APLD": "Applied Digital Corporation",
+  "APP": "AppLovin Corporation", "ARM": "Arm Holdings plc", "ASML": "ASML Holding N.V.",
+  "ASTS": "AST SpaceMobile, Inc.", "AVGO": "Broadcom Inc.", "AZN": "AstraZeneca PLC",
+  "BAC": "Bank of America Corporation", "BE": "Bloom Energy Corporation", "BITX": "2x Bitcoin Strategy ETF",
+  "BKR": "Baker Hughes Company", "BMNR": "Bitmine Immersion Technologies, Inc.", "BOT": "Robostrategy, Inc.",
+  "BRK.B": "Berkshire Hathaway Inc.", "BSP": "Bending Spoons S.p.A.", "BTBT": "Bit Digital, Inc.",
+  "BTGO": "BitGo Holdings, Inc.", "CBRS": "Cerebras Systems Inc.", "CEG": "Constellation Energy Corporation",
+  "CLSK": "CleanSpark, Inc.", "CMCSA": "Comcast Corporation", "COIN": "Coinbase Global, Inc.",
+  "COPX": "Global X Copper Miners ETF", "CORZ": "Core Scientific, Inc.", "CRCL": "Circle Internet Group",
+  "CRM": "Salesforce, Inc.", "CRWD": "CrowdStrike Holdings, Inc.", "CRWV": "CoreWeave, Inc.",
+  "CSCO": "Cisco Systems, Inc.", "CVX": "Chevron Corporation", "DAX": "Global X DAX Germany ETF",
+  "DELL": "Dell Technologies Inc.", "DFDV": "DeFi Development Corp.", "DHR": "Danaher Corporation",
+  "ETN": "Eaton Corporation plc", "EWG": "iShares MSCI Germany ETF", "EWQ": "iShares MSCI France ETF",
+  "EWU": "iShares MSCI United Kingdom ETF", "EWY": "iShares MSCI South Korea ETF", "FAAA": "Fidelity AAA CLO ETF",
+  "FDXF": "FedEx Freight Holding Company, Inc.", "FEZ": "State Street SPDR EURO STOXX 50 ETF",
+  "FGDL": "Franklin Responsibly Sourced Gold ETF", "FLBL": "Franklin Senior Loan ETF",
+  "FLQM": "Franklin U.S. Mid Cap Multifactor Index ETF", "FSML": "Franklin Small Cap Enhanced ETF",
+  "GDX": "VanEck Gold Miners ETF", "GEV": "GE Vernova Inc.", "GLD": "SPDR Gold Shares", "GLXY": "Galaxy Digital",
+  "GME": "GameStop Corp.", "GOOG": "Alphabet Inc.", "GOOGL": "Alphabet Inc.", "GS": "The Goldman Sachs Group, Inc.",
+  "HIMS": "Hims & Hers Health, Inc.", "HON": "Honeywell International Inc.", "HOOD": "Robinhood Markets, Inc.",
+  "HUT": "Hut 8 Corp.", "IBM": "International Business Machines Corporation",
+  "IEMG": "iShares Core MSCI Emerging Markets ETF", "IJR": "iShares Core S&P Small-Cap ETF",
+  "INTC": "Intel Corporation", "IQM": "Franklin Intelligent Machines ETF", "IREN": "IREN Limited",
+  "ITA": "iShares U.S. Aerospace & Defense ETF", "IWM": "iShares Russell 2000 ETF",
+  "JAAA": "Janus Henderson AAA CLO ETF", "JMKE": "Jersey Mike's Subs Inc.", "JNJ": "Johnson & Johnson",
+  "JPM": "JPMorgan Chase & Co.", "JPST": "JPMorgan Ultra-Short Income ETF", "KLAC": "KLA Corporation",
+  "KO": "The Coca-Cola Company", "KRAQ": "KRAKacquisition Corp.", "LIN": "Linde plc",
+  "LITE": "Lumentum Holdings Inc.", "LLY": "Eli Lilly and Company", "LNG": "Cheniere Energy, Inc.",
+  "LRCX": "Lam Research Corporation", "MARA": "MARA Holdings, Inc.", "MCD": "McDonald's Corporation",
+  "MDT": "Medtronic plc", "META": "Meta Platforms, Inc.", "MOO": "VanEck Agribusiness ETF",
+  "MRK": "Merck & Co., Inc.", "MRNA": "Moderna, Inc.", "MRVL": "Marvell Technology, Inc.",
+  "MSFT": "Microsoft Corporation", "MSTR": "Strategy Inc", "MU": "Micron Technology, Inc.",
+  "NBIS": "Nebius Group N.V.", "NET": "Cloudflare, Inc.", "NFLX": "Netflix, Inc.",
+  "NLR": "VanEck Uranium and Nuclear ETF", "NVDA": "NVIDIA Corporation", "NVO": "Novo Nordisk A/S",
+  "OKLO": "Oklo Inc.", "ONDS": "Ondas Inc.", "OPEN": "Opendoor Technologies Inc.", "ORCL": "Oracle Corporation",
+  "PALL": "abrdn Physical Palladium Shares ETF", "PANW": "Palo Alto Networks, Inc.", "PEP": "PepsiCo, Inc.",
+  "PFE": "Pfizer Inc.", "PG": "The Procter & Gamble Company", "PL": "Planet Labs PBC",
+  "PLTR": "Palantir Technologies Inc.", "PM": "Philip Morris International Inc.",
+  "PPLT": "abrdn Physical Platinum Shares ETF", "PWR": "Quanta Services, Inc.", "PYPL": "PayPal Holdings, Inc.",
+  "QQQ": "Invesco QQQ Trust", "QURE": "uniQure N.V.", "RBLX": "Roblox Corporation", "RCAT": "Red Cat Holdings, Inc.",
+  "RIOT": "Riot Platforms, Inc.", "SATA": "Strive, Inc.", "SBET": "Sharplink, Inc.",
+  "SCHF": "Schwab International Equity ETF", "SGOV": "iShares 0-3 Month Treasury Bond ETF",
+  "SHAZ": "SharonAI Holdings Inc.", "SKHY": "SK hynix Inc.", "SLV": "iShares Silver Trust",
+  "SMCI": "Super Micro Computer, Inc.", "SMH": "VanEck Semiconductor ETF", "SMR": "NuScale Power Corporation",
+  "SNDK": "Sandisk Corporation", "SOXL": "Direxion Daily Semiconductor Bull 3X Shares",
+  "SOXX": "iShares Semiconductor ETF", "SPCE": "Virgin Galactic Holdings, Inc.",
+  "SPCX": "Space Exploration Technologies Corp.", "SPY": "State Street SPDR S&P 500 ETF Trust",
+  "STRC": "Strategy Inc", "TBLL": "Invesco Short Term Treasury ETF", "TE": "T1 Energy Inc.", "TER": "Teradyne, Inc.",
+  "TMO": "Thermo Fisher Scientific Inc.", "TMUS": "T-Mobile US, Inc.", "TONX": "TON Strategy Co",
+  "TQQQ": "ProShares UltraPro QQQ", "TSLA": "Tesla, Inc.",
+  "TSM": "Taiwan Semiconductor Manufacturing Company Limited", "TWST": "Twist Bioscience Corporation",
+  "UBER": "Uber Technologies, Inc.", "UNH": "UnitedHealth Group Incorporated", "URA": "Global X Uranium ETF",
+  "USAR": "USA Rare Earth, Inc.", "USPX": "Franklin U.S. Equity Index ETF", "UUUU": "Energy Fuels Inc.",
+  "V": "Visa Inc.", "VCX": "Fundrise Growth Tech Fund, LLC", "VGK": "Vanguard FTSE Europe ETF",
+  "VIDA": "VIDA Global Inc.", "VOO": "Vanguard S&P 500 ETF", "VRT": "Vertiv Holdings Co",
+  "VT": "Vanguard Total World Stock Index Fund ETF Shares", "VTI": "Vanguard Morningstar Total Stock Market ETF",
+  "VUG": "Vanguard Morningstar Growth ETF", "VXUS": "Vanguard Total International Stock Index Fund ETF Shares",
+  "WEN": "The Wendy's Company", "WULF": "TeraWulf Inc.", "XLE": "State Street Energy Select Sector SPDR ETF",
+  "XOM": "ExxonMobil Holdings Corporation", "XOP": "State Street SPDR S&P Oil & Gas Exploration & Production ETF",
+  "YLDE": "Franklin ClearBridge Enhanced Income ETF",
+};
 // Also accept the Yahoo symbol directly
 const COMMODITY_SYMBOLS = new Set(Object.values(COMMODITY_MAP));
 const CRYPTO_VALUES = new Set(Object.values(CRYPTO_MAP));
 function isCryptoSymbol(sym) { return sym.endsWith('-USD') || CRYPTO_VALUES.has(sym); }
 function isCommoditySymbol(sym) { return COMMODITY_SYMBOLS.has(sym); }
+// Everything the stock sources (FinnHub, Alpaca, FMP, Kraken's tokens, Yahoo's
+// per-stock lookups, fundamentals, streaming) must leave alone.
+function isNonStock(sym) { return isCryptoSymbol(sym) || isCommoditySymbol(sym) || isCurrencySymbol(sym); }
+function assetClassOf(sym) {
+  return isCryptoSymbol(sym) ? 'crypto' : isCommoditySymbol(sym) ? 'commodity'
+       : isCurrencySymbol(sym) ? 'currency' : 'stock';
+}
+// The friendly name of a crypto, commodity or currency symbol, for messages.
+function assetName(sym) {
+  const c = currencyCodeOf(sym);
+  return c ? FX_NAMES[c] : (CRYPTO_NAMES[sym] || commodityName(sym));
+}
 // Display name for a quote: prefer a real name from a data source; for
 // commodities fall back to the friendly static name (so gold added off-hours
 // shows "Gold" instead of the bare "GC=F"); otherwise preserve prior behavior
@@ -2815,6 +3057,9 @@ function quoteName(sym, q) {
   const n = q && q.name;
   if (n && n !== sym) return n;
   if (isCommoditySymbol(sym)) return commodityName(sym);
+  const c = currencyCodeOf(sym);
+  if (c) return FX_NAMES[c];
+  if (Object.prototype.hasOwnProperty.call(STOCK_NAMES, sym)) return STOCK_NAMES[sym];
   return n || '';
 }
 
@@ -2938,7 +3183,7 @@ function addPosition() {
   }
   // Say so when shorthand was converted, and how to get the security instead.
   const fetchingMsg = mappedFrom
-    ? 'Added ' + mappedFrom + ' as ' + (CRYPTO_NAMES[symbol] || commodityName(symbol)) + ' (' + symbol + '). For the stock or ETF with that ticker, enter ' + mappedFrom + '.US'
+    ? 'Added ' + mappedFrom + ' as ' + assetName(symbol) + ' (' + symbol + '). For the stock or ETF with that ticker, enter ' + mappedFrom + '.US'
     : 'Fetching data for ' + symbol + '...';
   setStatus(fetchingMsg, 'loading');
   // Fire a targeted single-symbol fetch immediately so the new symbol's price
@@ -3037,7 +3282,7 @@ function prefetchSampleData() {
         if (d.prevClose != null) cur.prevClose = d.prevClose;
         if (cur.name === sym && d.name && d.name !== sym) cur.name = d.name;
         cur.delayedBy = d.delayedBy; cur.delayedNote = d.delayedNote;   // the price's provenance travels with it
-        cur.tokenNote = d.tokenNote || null; cur.priceEstimated = !!d.priceEstimated;
+        cur.tokenNote = d.tokenNote || null; cur.priceEstimated = !!d.priceEstimated; cur.currency = d.currency || null;
         // Keep the AH fields too: fetchYahooQuotes marks fetchedAfterHours when a
         // quote carries pre/post prices, and if this warm lands after the user's
         // click (fire-and-forget), dropping them would leave the symbol marked
@@ -3193,7 +3438,7 @@ function clearAll() {
   _summaryFailCounts = {};
   _notFoundStreak = {};
   _resetCoinbaseOverlayState();
-  try { localStorage.removeItem('stonks_quotes'); } catch (_) {}
+  try { appStorage.removeItem('stonks_quotes'); } catch (_) {}
   savePortfolio();
   renderTable();
   updateSummary();
@@ -3235,7 +3480,7 @@ function toggleSettings() {
 // users who keep multiple named portfolios can enable it in Settings. The bar is
 // only a switcher — hiding it never changes which portfolio is loaded.
 function applyPortfolioBarVisibility() {
-  const stored = localStorage.getItem('stonks_show_portfolio_bar');
+  const stored = appStorage.getItem('stonks_show_portfolio_bar');
   let on;
   if (stored === null) {
     // First run since this became opt-in: default OFF, but auto-enable if the
@@ -3261,14 +3506,14 @@ function exportSettings() {
     finnhubKey: getApiKey(),
     alpacaKeyId: getAlpacaKeys().keyId,
     alpacaSecret: getAlpacaKeys().secret,
-    alpacaStream: localStorage.getItem('stonks_alpaca_stream'),
+    alpacaStream: appStorage.getItem('stonks_alpaca_stream'),
     fmpKey: getFmpKey(),
     hiddenColumns: hiddenColumns,
     columnOrder: columnOrder,
     alerts: alerts,
-    refreshInterval: localStorage.getItem('stonks_refresh_interval'),
-    autoRefresh: localStorage.getItem('stonks_auto_refresh'),
-    showPortfolioBar: localStorage.getItem('stonks_show_portfolio_bar'),
+    refreshInterval: appStorage.getItem('stonks_refresh_interval'),
+    autoRefresh: appStorage.getItem('stonks_auto_refresh'),
+    showPortfolioBar: appStorage.getItem('stonks_show_portfolio_bar'),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -3307,9 +3552,9 @@ function importSettings(file) {
       initAlpacaStreamSetting();
       // The imported refresh settings were saved but not applied until a reload.
       const _selIv = document.getElementById('refresh-interval');
-      const _iv = localStorage.getItem('stonks_refresh_interval');
+      const _iv = appStorage.getItem('stonks_refresh_interval');
       if (_iv && [..._selIv.options].some(o => o.value === _iv)) _selIv.value = _iv;
-      const _ar = localStorage.getItem('stonks_auto_refresh');
+      const _ar = appStorage.getItem('stonks_auto_refresh');
       if (_ar !== null) document.getElementById('auto-refresh').checked = _ar === '1';
       syncAutoRefreshToggle();
       setupAutoRefresh();
@@ -3552,7 +3797,12 @@ function detectColumns(headers) {
     costIdx = claim(tryMatch(['cost']));
   }
 
-  return { symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx };
+  // 8. Notes and currency - this app's own export writes both, so a backup
+  // round-trips; several brokers carry a currency column for foreign holdings.
+  const notesIdx = claim(tryMatch(['notes', 'note', 'memo', 'comments', 'comment']));
+  const currencyIdx = claim(tryMatch(['currency', 'ccy', 'price currency', 'trade currency']));
+
+  return { symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx, notesIdx, currencyIdx };
 }
 
 function parseDate(val) {
@@ -3591,7 +3841,7 @@ function parseImportData(text) {
   const num = (v) => parseNumber(v, decComma);
 
   // Scan first several lines for the header row (some brokers have metadata rows before headers)
-  let symIdx = -1, sharesIdx = -1, costIdx = -1, totalCostIdx = -1, dateIdx = -1, typeIdx = -1, priceIdx = -1;
+  let symIdx = -1, sharesIdx = -1, costIdx = -1, totalCostIdx = -1, dateIdx = -1, typeIdx = -1, priceIdx = -1, notesIdx = -1, currencyIdx = -1;
   let startLine = 0;
   let headerFound = false;
   let _debugHeader = null; // for preview diagnostics
@@ -3600,7 +3850,7 @@ function parseImportData(text) {
     const row = parseCSVLine(lines[h], delim);
     const detected = detectColumns(row);
     if (detected.symIdx >= 0 && detected.sharesIdx >= 0) {
-      ({ symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx } = detected);
+      ({ symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx, notesIdx, currencyIdx } = detected);
       startLine = h + 1;
       headerFound = true;
       _debugHeader = { line: h, raw: lines[h], cols: row, symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx };
@@ -3682,7 +3932,15 @@ function parseImportData(text) {
       purchaseDate = parseDate(cols[dateIdx]);
     }
 
-    positions.push({ symbol, shares, costBasis, purchaseDate, lastPrice, mappedFrom });
+    // A note as this app exported it: a leading apostrophe was added to defuse
+    // spreadsheet formulas (see csvField), so it comes off again here.
+    let note = notesIdx >= 0 && cols[notesIdx] ? String(cols[notesIdx]) : '';
+    if (/^'[=+\-@\t\r]/.test(note)) note = note.slice(1);
+    // ISO currency code (Yahoo's "GBp" pence spelling included), or nothing.
+    const cur = currencyIdx >= 0 && cols[currencyIdx] ? String(cols[currencyIdx]).trim() : '';
+    const currency = /^[A-Za-z]{3}$/.test(cur) ? (cur === 'GBX' ? 'GBp' : cur === 'GBp' ? cur : cur.toUpperCase()) : null;
+
+    positions.push({ symbol, shares, costBasis, purchaseDate, lastPrice, mappedFrom, note, currency });
   }
   positions._debug = _debugHeader;
   return positions;
@@ -3719,7 +3977,7 @@ function previewImport() {
     const safeSym = esc(p.symbol || '');
     const safeDate = esc(p.purchaseDate || '—');
     const safeShares = Number(p.shares);
-    const safeCost = p.costBasis ? '$' + Number(p.costBasis).toFixed(2) : '—';
+    const safeCost = p.costBasis ? '$' + fmtPrice(Number(p.costBasis)) : '—';
     const safePrice = p.lastPrice ? '$' + Number(p.lastPrice).toFixed(2) : '—';
     html += `<tr><td style="text-align:left">${safeSym}${shortTag}</td><td style="text-align:right">${safeShares}</td><td style="text-align:right">${safeCost}</td>`;
     if (hasPrice) html += `<td style="text-align:right">${safePrice}</td>`;
@@ -3741,11 +3999,11 @@ function previewImport() {
   }
   let _convNote = '';
   if (_conv.length > 0 || _importKeepTickers) {
-    const list = _conv.slice(0, 12).map(c => esc(c.from) + ' &rarr; ' + esc(CRYPTO_NAMES[c.to] || commodityName(c.to))).join(', ')
+    const list = _conv.slice(0, 12).map(c => esc(c.from) + ' &rarr; ' + esc(assetName(c.to))).join(', ')
       + (_conv.length > 12 ? ', &hellip;' : '');
     // Goes ABOVE the table: the preview scrolls, and below it this was off-screen.
     _convNote = `<div style="margin-bottom:8px;padding:6px 8px;border:1px solid #654;border-radius:3px;color:#db8;font-size:11px;line-height:1.5;">`
-      + (_conv.length > 0 ? `Read as crypto or commodities: ${list}.<br>` : '')
+      + (_conv.length > 0 ? `Read as crypto, commodities or currencies: ${list}.<br>` : '')
       + `<label style="cursor:pointer;color:#ccc;text-transform:none;letter-spacing:0;font-size:11px;display:inline;"><input type="checkbox" id="import-keep-tickers"${_importKeepTickers ? ' checked' : ''} `
       + `onchange="_importKeepTickers=this.checked;previewImport()" style="vertical-align:middle;" /> `
       + `These are stocks or ETFs &mdash; keep the tickers as written</label></div>`;
@@ -3798,13 +4056,28 @@ function executeImport() {
     delete _summaryFailCounts[pos.symbol];
     delete fundamentalsCache[pos.symbol];
 
-    // Seed quoteData with CSV last price as fallback (visible immediately even if APIs are down)
-    if (pos.lastPrice && !quoteData[pos.symbol]) {
-      quoteData[pos.symbol] = { ...makeEmptyQuote(pos.symbol), price: pos.lastPrice };
+    // A note from the file fills an empty one; it never overwrites a note
+    // already on the position.
+    if (pos.note && !notes[pos.symbol]) notes[pos.symbol] = pos.note;
+
+    // Seed the file's last price so the row shows something before the first
+    // refresh lands - but only when the price's currency is known. Seeded from a
+    // London row (pence) with no currency, 1,000 Vodafone at 102.9 counted as
+    // $102,900 in the totals until a live quote replaced it. US-looking tickers,
+    // crypto, futures and currency rows are dollars; anything else needs the
+    // file's own currency column. It is marked D: it is the file's price, not a
+    // live one.
+    const usLike = /^[A-Z]{1,5}(\.[A-C])?$/.test(pos.symbol) || isNonStock(pos.symbol);
+    const seedCcy = pos.currency || (usLike ? null : undefined);
+    if (pos.lastPrice && !quoteData[pos.symbol] && seedCcy !== undefined) {
+      quoteData[pos.symbol] = { ...makeEmptyQuote(pos.symbol), price: pos.lastPrice,
+        currency: seedCcy && seedCcy !== 'USD' ? seedCcy : null,
+        delayedBy: 1440, delayedNote: 'Last price from the imported file, shown until a live source answers' };
     }
   }
 
   savePortfolio();
+  saveNotes();
   closeImportModal();
   renderTable();
   updateSummary();
@@ -3857,6 +4130,13 @@ let lastWorkingProxy = 0; // remember which proxy worked last
 let _proxyOkAt = 0, _proxyFailAt = 0;
 function _proxyDown() { return _proxyFailAt > _proxyOkAt; }
 function _noteProxyFail(signal) { if (!(signal && signal.aborted)) _proxyFailAt = Date.now(); }
+// True once the proxy has failed since `since` and not answered after: a pass
+// over many symbols stops there instead of paying a full timeout (8-10 s) per
+// symbol. With the proxy down, a 100-stock refresh used to grind for many
+// minutes, and no new refresh could start meanwhile - so even the rows priced
+// from direct sources stopped updating. Whatever was skipped is asked again on
+// a later refresh.
+function _proxyFailedSince(since) { return _proxyFailAt >= since && _proxyDown(); }
 // Latch: once a direct fetch throws (CORS / network / timeout), Yahoo & friends
 // have no CORS headers so every other URL on the same origin will also fail.
 // Skip the up-front direct attempt for the rest of the session — saves ~4s
@@ -3868,7 +4148,7 @@ function _noteProxyFail(signal) { if (!(signal && signal.aborted)) _proxyFailAt 
 // every visitor two red console errors per session (chart + crumb) for nothing.
 // Opt back in with localStorage.setItem('stonks_direct_fetch', '1').
 let _directFetchBlocked = (() => {
-  try { return localStorage.getItem('stonks_direct_fetch') !== '1'; } catch (_) { return true; }
+  try { return appStorage.getItem('stonks_direct_fetch') !== '1'; } catch (_) { return true; }
 })();
 // Combine a per-attempt timeout with the refresh's abort signal so aborting a
 // refresh (Clear All, portfolio switch, or a superseding refresh) cancels its
@@ -3982,6 +4262,13 @@ async function fetchWithProxyRace(url, n = 3, timeout = PROXY_RACE_TIMEOUT, sign
   const attempts = picks.map(idx => (async () => {
     const proxiedUrl = PROXIES[idx](url);
     const resp = await fetch(proxiedUrl, { signal: _fetchTimeoutSignal(timeout, signal) });
+    // Yahoo answers an unknown ticker with a 404 and a chart.error body. That is
+    // a real answer, the only proof a ticker doesn't exist, so it is passed back
+    // rather than thrown away with the proxy's own failures.
+    if (resp.status === 404) {
+      const body = await resp.text().catch(() => '');
+      if (/^\s*\{"chart":\{"result":null,"error":\{/.test(body)) { lastWorkingProxy = idx; _proxyOkAt = Date.now(); return body; }
+    }
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const text = _validateProxyResponse(await resp.text());
     lastWorkingProxy = idx; _proxyOkAt = Date.now();
@@ -4049,9 +4336,18 @@ function yfPath(sym) { return sym.replace(/ /g, '%20'); }
 // in steady state it is rarely called at all. Batched in small groups with a
 // stagger so a large miss doesn't open every proxy connection at once.
 async function fetchYahooQuotes(symbols, signal) {
+  const passStart = Date.now();
   const results = {};
+  // Symbols Yahoo itself said it has no data for - as opposed to ones the proxy
+  // never got an answer about. Only these may count towards "Unknown ticker".
+  const notFound = new Set();
   for (let bi = 0; bi < symbols.length; bi += STILL_MISSING_BATCH) {
     if (signal && signal.aborted) break;
+    if (bi > 0 && _proxyFailedSince(passStart)) {
+      // Let the skipped symbols be asked again soon, not after the full back-off.
+      for (const s of symbols.slice(bi)) _yahooTriedAt.delete(s);
+      break;
+    }
     if (bi > 0) await new Promise(r => setTimeout(r, STILL_MISSING_BATCH_DELAY));
     const batch = symbols.slice(bi, bi + STILL_MISSING_BATCH);
     await Promise.all(batch.map(async (sym, k) => {
@@ -4064,7 +4360,10 @@ async function fetchYahooQuotes(symbols, signal) {
         // an unknown ticker (e.g. "GHH" for the UK's GHH.L), so the symbol falls
         // through to the "Unknown ticker" path instead of being stored with no price.
         const chart = r ? normalizeYahooChart(sym, r) : null;
-        if (!chart) return;
+        if (!chart) {
+          if ((data.chart && data.chart.error) || r) notFound.add(sym);
+          return;
+        }
         results[sym] = chart;   // keyed by the symbol WE requested, never by the response
         if (chart.postMarketPrice != null || chart.preMarketPrice != null) fetchedAfterHours.add(sym);
       } catch (e) {
@@ -4072,7 +4371,8 @@ async function fetchYahooQuotes(symbols, signal) {
       }
     }));
   }
-  return Object.keys(results).length > 0 ? { source: 'Yahoo Finance', data: results } : null;
+  if (Object.keys(results).length === 0 && notFound.size === 0) return null;
+  return { source: 'Yahoo Finance', data: results, notFound };
 }
 
 function normalizeYahooChart(sym, chart) {
@@ -4173,6 +4473,7 @@ function normalizeYahooChart(sym, chart) {
   const _name = [meta.shortName, meta.longName].find(n => typeof n === 'string' && n);
   return { ...makeEmptyQuote(sym),
     name: _name || sym,
+    currency: (typeof meta.currency === 'string' && /^[A-Za-z]{3}$/.test(meta.currency)) ? meta.currency : null,
     price,
     change: price && prevClose ? price - prevClose : null,
     changePct: price && prevClose ? ((price - prevClose) / prevClose) * 100 : null,
@@ -4258,7 +4559,7 @@ async function fetchFinnhubQuotes(symbols) {
   const results = {};
   const now = new Date();
   // FinnHub stock endpoints don't handle crypto or commodity futures (GC=F etc.)
-  const stockSymbols = symbols.filter(s => !isCryptoSymbol(s) && !isCommoditySymbol(s));
+  const stockSymbols = symbols.filter(s => !isNonStock(s));
 
   // Fetch fundamentals only for new symbols (not yet cached).
   //
@@ -4498,7 +4799,7 @@ async function fetchAlpacaQuotes(symbols) {
   // Crypto is covered separately by fetchAlpacaCryptoQuotes (different host path,
   // no feed tiers, free and real-time). Non-US listings (SHOP.TO) are left to
   // Yahoo: one of them in the batch could fail the request for every symbol.
-  const stockSyms = symbols.filter(s => !isCryptoSymbol(s) && !isCommoditySymbol(s) && _alpacaStreamable(s));
+  const stockSyms = symbols.filter(s => !isNonStock(s) && _alpacaStreamable(s));
   if (stockSyms.length === 0) return null;
   const base = 'https://data.alpaca.markets/v2/stocks/snapshots?symbols=' + stockSyms.join(',');
   // Try IEX first (real-time, free) then the server default. Whichever answers
@@ -4627,7 +4928,7 @@ async function fetchFmpQuotes(symbols) {
   const key = getFmpKey();
   if (!key) return null;
   // FMP stock quote doesn't handle crypto or commodity futures
-  const stockSyms = symbols.filter(s => !isCryptoSymbol(s) && !isCommoditySymbol(s));
+  const stockSyms = symbols.filter(s => !isNonStock(s));
   if (stockSyms.length === 0) return null;
   try {
     const resp = await fetch('https://financialmodelingprep.com/api/v3/quote/' + stockSyms.map(yfEnc).join(',') + '?apikey=' + key, {
@@ -4964,7 +5265,7 @@ async function _runXStockCloses() {
     while (_xstockCloseQueue.length > 0 && !_krakenDisabled) {
       const sym = _xstockCloseQueue.shift();
       const session = _xstockSessionOf();
-      const pair = _xstockPairs && _xstockPairs.get(sym);
+      const pair = _xstockPairFor(sym);
       const closeAt = _closeBefore(session);
       if (!pair || !closeAt || !portfolio.some(p => p.symbol === sym)) continue;
       let close = null;
@@ -5002,17 +5303,26 @@ async function _runXStockCloses() {
     _xstockCloseRunning = false;
   }
 }
+// Share classes Kraken has no token for, priced from a sibling class's token
+// as an estimate. GOOG (Class C) and GOOGL (Class A) are the same company and
+// usually trade within about 1% of each other; GOOG is common in portfolios and
+// otherwise has no keyless source but the proxy.
+const XSTOCK_SIBLINGS = { GOOG: 'GOOGL' };
+function _xstockPairFor(sym) {
+  if (!_xstockPairs) return null;
+  return _xstockPairs.get(sym) || (XSTOCK_SIBLINGS[sym] && _xstockPairs.get(XSTOCK_SIBLINGS[sym])) || null;
+}
 async function fetchKrakenStockQuotes(symbols) {
   if (_krakenDisabled) return null;
-  const stockSyms = symbols.filter(s => !isCryptoSymbol(s) && !isCommoditySymbol(s));
+  const stockSyms = symbols.filter(s => !isNonStock(s));
   if (stockSyms.length === 0) return null;
   const pairs = await _loadXStockPairs();
   if (!pairs) return null;
-  const want = stockSyms.filter(s => pairs.has(s));
+  const want = stockSyms.filter(s => _xstockPairFor(s));
   if (want.length === 0) return null;
   try {
     const r = await fetch('https://api.kraken.com/0/public/Ticker?asset_class=tokenized_asset&pair=' +
-                          encodeURIComponent(want.map(s => pairs.get(s)).join(',')),
+                          encodeURIComponent([...new Set(want.map(_xstockPairFor))].join(',')),
                           { signal: AbortSignal.timeout(KRAKEN_XSTOCK_TIMEOUT) });
     if (r.status === 403 || r.status === 451) { _krakenDisabled = true; return null; }
     if (!r.ok) return null;
@@ -5028,7 +5338,8 @@ async function fetchKrakenStockQuotes(symbols) {
     const session = sessionOf();
     const results = {};
     for (const sym of want) {
-      const k = pairs.get(sym);
+      const k = _xstockPairFor(sym);
+      const sibling = !pairs.has(sym) ? XSTOCK_SIBLINGS[sym] : null;
       if (!Object.prototype.hasOwnProperty.call(res, k)) continue;
       const t = res[k];
       const bid = t && t.b && parseFloat(t.b[0]);
@@ -5037,7 +5348,7 @@ async function fetchKrakenStockQuotes(symbols) {
       const mid = (bid + ask) / 2;
       const spread = (ask - bid) / mid;
       if (spread > KRAKEN_XSTOCK_EST_SPREAD) continue;   // too thin even to estimate from
-      const estimated = spread > KRAKEN_XSTOCK_MAX_SPREAD;
+      const estimated = !!sibling || spread > KRAKEN_XSTOCK_MAX_SPREAD;
       const prev = quoteData[sym];
       // Fields that hold for the whole session carry over from a real source
       // seen earlier the same session; after the next open they are re-fetched.
@@ -5051,13 +5362,16 @@ async function fetchKrakenStockQuotes(symbols) {
       }
       const open = (sameSession && typeof prev.open === 'number' && prev.open > 0) ? prev.open : null;
       results[sym] = { ...makeEmptyQuote(sym),
-        name: (prev && typeof prev.name === 'string' && prev.name) || sym,
+        name: (prev && typeof prev.name === 'string' && prev.name && prev.name !== sym && prev.name) || STOCK_NAMES[sym] || sym,
         price: mid,
         prevClose,
         open,
         change: prevClose ? mid - prevClose : null,
         changePct: prevClose ? ((mid - prevClose) / prevClose) * 100 : null,
-        tokenNote: (estimated
+        tokenNote: (sibling
+          ? 'Estimate: Kraken has no token for ' + sym + ', so this is ' + sibling + 'x, the token for the same ' +
+            'company\u2019s other share class. The two classes usually trade within about 1% of each other. '
+          : estimated
           ? 'Estimate: the midpoint of ' + sym + 'x on Kraken, a token backed 1:1 by the stock, whose book ' +
             'is thin right now (bid ' + _nf(2, 2).format(bid) + ', ask ' + _nf(2, 2).format(ask) + '), so the ' +
             'stock may be trading anywhere in that range. '
@@ -5074,6 +5388,229 @@ async function fetchKrakenStockQuotes(symbols) {
     dbg('Kraken xStock quotes failed:', e && e.message);
     return null;
   }
+}
+
+// --- Exchange rates: currency positions and foreign listings ---
+// Two keyless, direct-CORS sources:
+//   - Kraken's spot FX books for the six majors it lists, live. Used only while
+//     the book is tight (FX_KRAKEN_MAX_SPREAD): its USD/JPY book was measured at
+//     a 2.6% spread with 28 trades a day, which is no price at all.
+//   - The ECB's daily reference rates, through Frankfurter, for the 29
+//     currencies the ECB publishes (including the majors, as the fallback).
+//     These are fixed once a business day around 16:00 CET, so a row priced
+//     from them is marked delayed, and its day change is fixing to fixing.
+// _fxRates holds US dollars per one unit of each currency.
+const FX_KRAKEN = {
+  EUR: { pair: 'EURUSD', key: 'ZEURZUSD', inv: false }, GBP: { pair: 'GBPUSD', key: 'ZGBPZUSD', inv: false },
+  AUD: { pair: 'AUDUSD', key: 'AUDUSD', inv: false },   CAD: { pair: 'USDCAD', key: 'ZUSDZCAD', inv: true },
+  CHF: { pair: 'USDCHF', key: 'USDCHF', inv: true },    JPY: { pair: 'USDJPY', key: 'ZUSDZJPY', inv: true },
+};
+const FX_KRAKEN_MAX_SPREAD = 0.002;
+const FX_KRAKEN_TTL = 5000;
+const FX_ECB_TTL = 60 * 60 * 1000;
+const FX_ECB_RETRY_MS = 5 * 60 * 1000;
+const FX_TIMEOUT = 5000;
+// Price units some exchanges quote in: London in pence, Tel Aviv in agorot,
+// Johannesburg in cents. A pence price read as pounds is 100 times too big.
+const FX_SUBUNITS = { GBp: ['GBP', 100], GBX: ['GBP', 100], ILA: ['ILS', 100], ZAc: ['ZAR', 100], ZAC: ['ZAR', 100] };
+const _fxRates = {};          // code -> { usd, prev, src, live, at }
+let _fxKrakenAt = 0, _fxEcbAt = 0, _fxEcbFailAt = 0, _fxEcbLoading = null;
+async function _fxFromKraken() {
+  if (_krakenDisabled || Date.now() - _fxKrakenAt < FX_KRAKEN_TTL) return;
+  _fxKrakenAt = Date.now();
+  try {
+    const r = await fetch('https://api.kraken.com/0/public/Ticker?pair=' + Object.values(FX_KRAKEN).map(v => v.pair).join(','),
+                          { signal: AbortSignal.timeout(FX_TIMEOUT) });
+    if (!r.ok) return;
+    const j = await r.json();
+    const res = j && j.result;
+    if (!res || typeof res !== 'object') return;
+    for (const [code, v] of Object.entries(FX_KRAKEN)) {
+      if (!Object.prototype.hasOwnProperty.call(res, v.key)) continue;
+      const t = res[v.key];
+      const bid = parseFloat(t && t.b && t.b[0]), ask = parseFloat(t && t.a && t.a[0]), open = parseFloat(t && t.o);
+      if (!(bid > 0 && ask >= bid)) continue;
+      const mid = (bid + ask) / 2;
+      if ((ask - bid) / mid > FX_KRAKEN_MAX_SPREAD) continue;
+      const usd = v.inv ? 1 / mid : mid;
+      const prev = open > 0 ? (v.inv ? 1 / open : open) : null;
+      _fxRates[code] = { usd, prev, src: 'Kraken', live: true, at: Date.now() };
+    }
+  } catch (e) { dbg('Kraken FX failed:', e && e.message); }
+}
+async function _fxFromEcb() {
+  if (Date.now() - _fxEcbAt < FX_ECB_TTL || Date.now() - _fxEcbFailAt < FX_ECB_RETRY_MS) return;
+  if (_fxEcbLoading) return _fxEcbLoading;
+  _fxEcbLoading = (async () => {
+    try {
+      // Ten days back always spans at least two fixings, even over a holiday.
+      const start = new Date(Date.now() - 10 * 86400000).toISOString().slice(0, 10);
+      const r = await fetch('https://api.frankfurter.dev/v1/' + start + '..?base=USD',
+                            { signal: AbortSignal.timeout(FX_TIMEOUT) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      const days = j && j.rates && typeof j.rates === 'object' ? Object.keys(j.rates).sort() : [];
+      if (days.length === 0) throw new Error('no rates');
+      for (const code of FX_SET) {
+        const series = days.map(d => j.rates[d] && j.rates[d][code]).filter(x => typeof x === 'number' && x > 0);
+        if (series.length === 0) continue;
+        const last = series[series.length - 1];
+        // The latest day can repeat the previous fixing before the new one is
+        // published; measure the change from the last fixing that differs.
+        let prev = null;
+        for (let i = series.length - 2; i >= 0; i--) if (series[i] !== last) { prev = series[i]; break; }
+        const cur = _fxRates[code];
+        if (cur && cur.live && Date.now() - cur.at < 60000) continue;   // a live Kraken rate wins
+        _fxRates[code] = { usd: 1 / last, prev: prev ? 1 / prev : null, src: 'ECB', live: false, at: Date.now() };
+      }
+      _fxEcbAt = Date.now();
+    } catch (e) {
+      _fxEcbFailAt = Date.now();
+      dbg('ECB rates failed:', e && e.message);
+    } finally {
+      _fxEcbLoading = null;
+    }
+  })();
+  return _fxEcbLoading;
+}
+// Make sure there's a rate for each of these codes; cheap when cached.
+async function fetchFxRates(codes) {
+  const want = [...new Set(codes)].filter(c => FX_SET.has(c));
+  if (want.length === 0) return;
+  const tasks = [];
+  if (want.some(c => FX_KRAKEN[c])) tasks.push(_fxFromKraken());
+  if (want.some(c => !_fxRates[c] || !_fxRates[c].live)) tasks.push(_fxFromEcb());
+  await Promise.all(tasks);
+}
+// US dollars per one unit of the currency a quote is priced in, or null when
+// that rate isn't known (yet). 1 for dollars.
+function usdPerUnit(q) {
+  const c = q && q.currency;
+  if (!c || c === 'USD') return 1;
+  const sub = FX_SUBUNITS[c];
+  const r = _fxRates[sub ? sub[0] : c];
+  return r && r.usd > 0 ? r.usd / (sub ? sub[1] : 1) : null;
+}
+// Currency codes the portfolio needs a rate for: currency positions, and the
+// listing currency of every foreign row.
+function _fxCodesNeeded() {
+  const out = new Set();
+  for (const p of portfolio) {
+    const c = currencyCodeOf(p.symbol);
+    if (c) { out.add(c); continue; }
+    const q = quoteData[p.symbol], cur = q && q.currency;
+    if (cur && cur !== 'USD') out.add(FX_SUBUNITS[cur] ? FX_SUBUNITS[cur][0] : cur);
+  }
+  return [...out];
+}
+// Quotes for currency positions (JPYUSD=X): the dollar value of one unit.
+async function fetchFxQuotes(symbols) {
+  const syms = symbols.filter(isCurrencySymbol);
+  await fetchFxRates([...syms.map(currencyCodeOf), ..._fxCodesNeeded()]);
+  const data = {};
+  const srcs = new Set();
+  for (const sym of syms) {
+    const code = currencyCodeOf(sym), r = _fxRates[code];
+    if (!r) continue;
+    srcs.add(r.live ? 'Kraken' : 'ECB');
+    data[sym] = { ...makeEmptyQuote(sym),
+      name: FX_NAMES[code],
+      price: r.usd,
+      prevClose: r.prev,
+      change: r.prev ? r.usd - r.prev : null,
+      changePct: r.prev ? ((r.usd - r.prev) / r.prev) * 100 : null,
+      delayedBy: r.live ? 0 : 1440,
+      delayedNote: r.live
+        ? null
+        : 'ECB reference rate for the ' + FX_NAMES[code] + ', fixed once a business day around 16:00 CET; the day change is from the fixing before it',
+      _lastUpdate: Date.now(),
+    };
+    if (r.live) data[sym].tokenNote = null;
+  }
+  return Object.keys(data).length > 0 ? { source: [...srcs].map(x => x === 'ECB' ? 'ECB rates' : 'Kraken').join(' + '), data } : null;
+}
+// Write fresh currency quotes over the rows (light ticks). True if any changed.
+function _applyFxQuotes(fx) {
+  let changed = false;
+  for (const [sym, d] of Object.entries(fx.data)) {
+    if (!portfolio.some(p => p.symbol === sym)) continue;
+    const q = quoteData[sym];
+    if (q && q.price != null && q.price !== d.price) prevPrices[sym] = q.price;
+    _preserveAcrossTick(d, q, ['perfYTD', 'perf6M', 'perf1Y', 'wk52High', 'wk52Low']);
+    quoteData[sym] = d;
+    errorSymbols.delete(sym);
+    changed = true;
+  }
+  return changed;
+}
+// Light tick for keyless stock rows priced from Kraken's tokens: one batched,
+// direct call that moves their prices between heavy refreshes, like the crypto
+// and commodity ticks. Only the price moves; name, previous close and the rest
+// stay as the heavy refresh left them. With a stock key the keyed sources price
+// these rows, so this stays out of the way.
+let _tokenOnlyInFlight = false;
+async function refreshTokenStocksOnly() {
+  if (_tokenOnlyInFlight || _hasStockKey()) return;
+  const syms = portfolio.map(p => p.symbol).filter(s => !isNonStock(s) && _xstockPairFor(s));
+  if (syms.length === 0) return;
+  _tokenOnlyInFlight = true;
+  try {
+    const r = await fetchKrakenStockQuotes(syms);
+    if (!r || !r.data) return;
+    let changed = false;
+    for (const [sym, d] of Object.entries(r.data)) {
+      const q = quoteData[sym];
+      if (!q || q.price == null || !q.tokenNote || d.price == null) continue;   // only rows already on a token price
+      if (q.price !== d.price) prevPrices[sym] = q.price;
+      q.price = d.price;
+      q.priceEstimated = !!d.priceEstimated;
+      q.tokenNote = d.tokenNote + (q._closeFromToken && q.tokenNote.indexOf(_XSTOCK_CLOSE_NOTE) >= 0 ? _XSTOCK_CLOSE_NOTE : '');
+      if (q.prevClose > 0) { q.change = q.price - q.prevClose; q.changePct = (q.change / q.prevClose) * 100; }
+      q._lastUpdate = Date.now();
+      changed = true;
+    }
+    if (changed) { renderLightTick(); saveQuotes(); }
+  } finally { _tokenOnlyInFlight = false; }
+}
+let _fxOnlyInFlight = false;
+async function refreshCurrenciesOnly() {
+  if (_fxOnlyInFlight) return;
+  _fxOnlyInFlight = true;
+  try {
+    const fx = await fetchFxQuotes(portfolio.map(p => p.symbol));
+    if (fx && _applyFxQuotes(fx)) { renderLightTick(); saveQuotes(); }
+  } finally { _fxOnlyInFlight = false; }
+}
+// A year of ECB fixings, once per session, for a currency row's YTD / 6M / 1Y
+// and 52-week range - one request for every currency in the portfolio.
+let _fxHistoryDone = false;
+async function fetchFxSupplemental(symbols) {
+  const codes = symbols.filter(isCurrencySymbol).map(currencyCodeOf);
+  if (_fxHistoryDone || codes.length === 0) return;
+  try {
+    const start = new Date(Date.now() - 366 * 86400000).toISOString().slice(0, 10);
+    const r = await fetch('https://api.frankfurter.dev/v1/' + start + '..?base=USD&symbols=' + codes.join(','),
+                          { signal: AbortSignal.timeout(FX_TIMEOUT * 2) });
+    if (!r.ok) return;
+    const j = await r.json();
+    const days = j && j.rates ? Object.keys(j.rates).sort() : [];
+    if (days.length < 2) return;
+    _fxHistoryDone = true;
+    const yearStart = new Date().getFullYear() + '-01-01';
+    const sixMAgo = new Date(Date.now() - 183 * 86400000).toISOString().slice(0, 10);
+    for (const code of codes) {
+      const q = quoteData[currencySymbol(code)];
+      if (!q || q.price == null) continue;
+      const pts = days.map(d => [d, j.rates[d] && j.rates[d][code]]).filter(x => x[1] > 0).map(([d, v]) => [d, 1 / v]);
+      if (pts.length < 2) continue;
+      let ytd = null, six = null;
+      for (const [d, v] of pts) { if (d < yearStart) ytd = v; if (six == null && d >= sixMAgo) six = v; }
+      if (ytd == null) ytd = pts[0][1];
+      const pct = base => base ? ((q.price - base) / base) * 100 : null;
+      q.perfYTD = pct(ytd); q.perf6M = pct(six); q.perf1Y = pct(pts[0][1]);
+      q.wk52High = Math.max(...pts.map(p => p[1])); q.wk52Low = Math.min(...pts.map(p => p[1]));
+    }
+  } catch (e) { dbg('ECB history failed:', e && e.message); }
 }
 
 // --- CoinGecko (free, no key, CORS-enabled) for crypto market cap ---
@@ -5448,7 +5985,7 @@ async function fetchCryptoQuotes(symbols) {
   const now = Date.now();
   let ttl = CG_MIN_INTERVAL;
   if (cryptoSyms.length <= CG_SMALL_PORTFOLIO_THRESHOLD) {
-    const refreshSec = parseInt(localStorage.getItem('stonks_refresh_interval') || '30', 10);
+    const refreshSec = parseInt(appStorage.getItem('stonks_refresh_interval') || '30', 10);
     const refreshMs = isFinite(refreshSec) && refreshSec > 0 ? refreshSec * 1000 : CG_MIN_INTERVAL;
     const alignedTtl = refreshMs - CG_TICK_ALIGN_BUFFER;
     ttl = Math.max(CG_MIN_INTERVAL_SMALL, Math.min(CG_MIN_INTERVAL, alignedTtl));
@@ -5517,6 +6054,8 @@ async function fetchCryptoQuotes(symbols) {
 
 // --- Historical performance via Yahoo v8 chart ---
 async function fetchPerformanceData(symbols, signal) {
+  const passStart = Date.now();
+  const tried = new Set();   // returned: the symbols this pass really asked about
   const now = new Date();
   const nowUnix = Math.floor(now.getTime() / 1000);
   const oneYearAgo = nowUnix - 366 * 86400;
@@ -5565,8 +6104,12 @@ async function fetchPerformanceData(symbols, signal) {
     // Bail the moment the refresh is superseded (Clear All / portfolio switch /
     // newer refresh) so a stale enrichment pass stops issuing per-symbol proxy
     // calls instead of saturating the pool the live refresh needs.
-    if (signal && signal.aborted) return;
+    if (signal && signal.aborted) return tried;
     const sym = symbols[i];
+    const { keyId: _pk, secret: _ps } = alpacaDataKeys();
+    const alpacaCan = !!(_pk && _ps) && !isNonStock(sym) && _alpacaStreamable(sym);
+    if (_proxyFailedSince(passStart) && !alpacaCan) continue;   // nothing left that could answer
+    tried.add(sym);
     if (i > 0) await new Promise(r => setTimeout(r, PERF_SYMBOL_DELAY));
 
     // Try Yahoo first — race 2 proxies on the primary CDN domain. Daily candles:
@@ -5575,7 +6118,7 @@ async function fetchPerformanceData(symbols, signal) {
     // figure shown on Google/Yahoo. Daily keeps the anchor exact, and the
     // ~250-point payload is still small enough.
     let gotPerf = false;
-    try {
+    if (!_proxyFailedSince(passStart)) try {
       const text = await fetchWithProxyRace('https://query2.finance.yahoo.com/v8/finance/chart/' + yfPath(sym) +
         '?period1=' + oneYearAgo + '&period2=' + nowUnix + '&interval=1d', 2, YAHOO_PERF_TIMEOUT, signal);
       const data = JSON.parse(text);
@@ -5600,7 +6143,7 @@ async function fetchPerformanceData(symbols, signal) {
 
     // Fallback: Alpaca historical bars
     const { keyId, secret } = alpacaDataKeys();
-    if (keyId && secret && !isCryptoSymbol(sym) && !isCommoditySymbol(sym) && _alpacaStreamable(sym)) {
+    if (keyId && secret && !isNonStock(sym) && _alpacaStreamable(sym)) {
       for (const feed of ['iex', '']) {
         try {
           const feedParam = feed ? `&feed=${feed}` : '';
@@ -5624,6 +6167,7 @@ async function fetchPerformanceData(symbols, signal) {
       }
     }
   }
+  return tried;
 }
 
 // --- CoinGecko supplemental: 52-week range + YTD/6M/1Y performance for crypto ---
@@ -5686,7 +6230,7 @@ async function fetchCryptoSupplemental(symbols) {
 async function fetchAlpacaSupplemental(symbols) {
   const { keyId, secret } = alpacaDataKeys();
   if (!keyId || !secret) return;
-  const stockSyms = symbols.filter(s => !isCryptoSymbol(s) && !isCommoditySymbol(s) && _alpacaStreamable(s) &&
+  const stockSyms = symbols.filter(s => !isNonStock(s) && _alpacaStreamable(s) &&
     quoteData[s] && quoteData[s].avgVolume == null);
   if (stockSyms.length === 0) return;
 
@@ -5774,7 +6318,7 @@ async function fillFundamentals(symbols, signal) {
   if (!finnhubKey) return;
   const toFetch = symbols.filter(s => {
     if (!quoteData[s] || fetchedSummary.has(s) || errorSymbols.has(s)) return false;
-    if (isCryptoSymbol(s) || isCommoditySymbol(s)) return false;
+    if (isNonStock(s)) return false;
     if ((_summaryFailCounts[s] || 0) >= SUMMARY_MAX_FAILS) return false;
     // The batched pass already asked FinnHub about this symbol; the same
     // endpoints can only give the same answer.
@@ -5871,6 +6415,11 @@ async function fetchOneSymbolNow(sym) {
     // If the global refresh already filled this in while we were queued, skip
     if (quoteData[sym] && quoteData[sym].price != null) return;
     try {
+      if (isCurrencySymbol(sym)) {
+        const r = await fetchFxQuotes([sym]);
+        if (r && r.data && r.data[sym]) _applyOneSymbolQuote(sym, r.data[sym]);
+        return;
+      }
       if (isCryptoSymbol(sym)) {
         const r = await fetchCryptoQuotes([sym]);
         if (r && r.data && r.data[sym]) _applyOneSymbolQuote(sym, r.data[sym]);
@@ -6196,12 +6745,16 @@ async function _refreshAll(signal) {
 
   // --- Wave 1 sources: keyless, direct-CORS, no proxy hop ---
   const pCrypto = hasCrypto ? fetchCryptoQuotes(symbols) : Promise.resolve(null);
+  // Exchange rates: priced currency positions, and the rates foreign listings
+  // are converted at (positionFigures). Keyless, direct-CORS, ~100 ms.
+  const pFx = (symbols.some(isCurrencySymbol) || _fxCodesNeeded().length > 0)
+    ? fetchFxQuotes(symbols).catch(() => null) : Promise.resolve(null);
   // Kraken's tokenized stocks are the one keyless, direct-CORS stock source left
   // (StockAnalysis, which used to sit here, restricted its CORS to localhost in
   // October 2026 - see the README graveyard). A token stands in for the stock,
   // so its rows are marked "T" and every keyed source outranks it in the merge;
   // it is here so a keyless user sees a price in ~100 ms, without the proxy.
-  const hasStocks = symbols.some(s => !isCryptoSymbol(s) && !isCommoditySymbol(s));
+  const hasStocks = symbols.some(s => !isNonStock(s));
   const pKrakenStocks = hasStocks ? fetchKrakenStockQuotes(symbols) : Promise.resolve(null);
   // The tokenized-commodity overlay (gold via PAXG on Coinbase, XAUT on Kraken)
   // is direct-CORS and answers in ~35 ms, so it belongs in wave 1 with the other
@@ -6244,7 +6797,7 @@ async function _refreshAll(signal) {
     const now = Date.now();
     const due = (s, ms) => now - (_yahooTriedAt.get(s) || 0) >= ms;
     for (const s of symbols) {
-      if (isCommoditySymbol(s)) continue;
+      if (isCommoditySymbol(s) || isCurrencySymbol(s)) continue;
       const direct = (kr && kr.data && kr.data[s]) || (cr && cr.data && cr.data[s]);
       let ask;
       if (isCryptoSymbol(s)) {
@@ -6316,7 +6869,7 @@ async function _refreshAll(signal) {
         if (d.prevClose != null) cur.prevClose = d.prevClose;
         if (cur.name === sym && d.name && d.name !== sym) cur.name = d.name;
         if (d.delayedBy != null) { cur.delayedBy = d.delayedBy; cur.delayedNote = d.delayedNote; }
-        cur.tokenNote = d.tokenNote || null; cur.priceEstimated = !!d.priceEstimated;
+        cur.tokenNote = d.tokenNote || null; cur.priceEstimated = !!d.priceEstimated; cur.currency = d.currency || null;
         cur._lastUpdate = d._lastUpdate || Date.now();
       } else {
         quoteData[sym] = d;
@@ -6346,10 +6899,11 @@ async function _refreshAll(signal) {
   pKrakenStocks.then(paintInterim).catch(() => {});
   pCommodity.then(paintInterim).catch(() => {});
   pCommodityRT.then(paintCommodityRT).catch(() => {});
+  pFx.then(paintInterim).catch(() => {});
   // Still await them all before wave 2 — the merge below needs the resolved
   // values, and the paints above have already happened by the time we get here.
-  const [cryptoResult, krakenStockResult, rtCommodityEarly, commodityResult] = await Promise.all([
-    pCrypto, pKrakenStocks, pCommodityRT, pCommodity,
+  const [cryptoResult, krakenStockResult, rtCommodityEarly, commodityResult, fxResult] = await Promise.all([
+    pCrypto, pKrakenStocks, pCommodityRT, pCommodity, pFx,
   ]);
   if (signal && signal.aborted) return;
 
@@ -6368,7 +6922,7 @@ async function _refreshAll(signal) {
   // Pick primary source: prefer the one with the most matching symbols
   const allResults = [
     finnhubResult, yahooFinal, fmpResult, alpacaResult, cryptoResult, alpacaCryptoResult,
-    commodityResult, krakenStockResult
+    commodityResult, krakenStockResult, fxResult
   ].filter(Boolean);
   function countHits(r) { return r ? symbols.filter(s => r.data[s]).length : 0; }
   // Priority order for tie-breaking: FinnHub > Yahoo > FMP > Alpaca > CoinGecko
@@ -6383,7 +6937,7 @@ async function _refreshAll(signal) {
   // Additional sources to merge missing fields from, in priority order.
   // CoinGecko/Coinbase stays ahead of Alpaca Crypto for crypto: it carries 24h
   // high/low, market cap and volume that Alpaca's snapshot has no equivalent for.
-  const mergeSources = [alpacaResult, fmpResult, cryptoResult, alpacaCryptoResult, yahooFinal, commodityResult, krakenStockResult].filter(r => r && r !== result);
+  const mergeSources = [alpacaResult, fmpResult, cryptoResult, alpacaCryptoResult, yahooFinal, commodityResult, krakenStockResult, fxResult].filter(r => r && r !== result);
 
   // Retry commodity symbols that didn't get data — FinnHub/Alpaca/FMP don't support futures,
   // so commodities depend on Yahoo proxies which can fail under concurrent load.
@@ -6476,7 +7030,7 @@ async function _refreshAll(signal) {
           // The kept price keeps its own provenance, not the new source's claim.
           q.delayedBy = p.prev.delayedBy;
           q.delayedNote = p.prev.delayedNote;
-          q.tokenNote = p.prev.tokenNote || null; q.priceEstimated = !!p.prev.priceEstimated;
+          q.tokenNote = p.prev.tokenNote || null; q.priceEstimated = !!p.prev.priceEstimated; q.currency = p.prev.currency || null;
         }
         // Carry forward sticky deferred-fetch fields (perf, 52-wk, fundamentals,
         // analyst) the fresh primary lacks, so a price-only refresh doesn't blank
@@ -6509,16 +7063,18 @@ async function _refreshAll(signal) {
     // would condemn a ticker after a single failed lookup.
     const stockSources = [finnhubResult, yahooFinal, fmpResult, alpacaResult, krakenStockResult];
     const anyStockSourceReplied = symbols.some(s =>
-      !isCryptoSymbol(s) && !isCommoditySymbol(s) && stockSources.some(r => r && r.data[s]));
-    const askedThisPass = s => hasFinnHub || hasAlpaca || hasFmp || yahooNeeded.includes(s) ||
-      !!(_xstockPairs && _xstockPairs.has(s));
+      !isNonStock(s) && stockSources.some(r => r && r.data[s]));
+    const askedThisPass = s => hasFinnHub || hasAlpaca || hasFmp ||
+      !!(yahooFinal && yahooFinal.notFound && yahooFinal.notFound.has(s));
     if (anyStockSourceReplied) {
       for (const sym of symbols) {
         const found = allResults.some(r => r && r.data[sym]);
         if (found) {
           errorSymbols.delete(sym);
           delete _notFoundStreak[sym];
-        } else if (!quoteData[sym] && !isCommoditySymbol(sym) && !isCryptoSymbol(sym) && askedThisPass(sym)) {
+        } else if (!quoteData[sym] && !isNonStock(sym) && askedThisPass(sym)) {
+          // A ticker Kraken lists is real, whatever else failed this pass.
+          if (_xstockPairFor(sym)) continue;
           _notFoundStreak[sym] = (_notFoundStreak[sym] || 0) + 1;
           if (_notFoundStreak[sym] >= 2) errorSymbols.add(sym);
         }
@@ -6646,7 +7202,7 @@ async function _refreshAll(signal) {
           // here used to lose its marker and read as live.
           q.delayedBy = sData.delayedBy;
           q.delayedNote = sData.delayedNote;
-          q.tokenNote = sData.tokenNote || null; q.priceEstimated = !!sData.priceEstimated;
+          q.tokenNote = sData.tokenNote || null; q.priceEstimated = !!sData.priceEstimated; q.currency = sData.currency || null;
         }
         // Fill missing fields from any source
         if (q.name === sym && sData.name && sData.name !== sym) q.name = sData.name;
@@ -6785,15 +7341,23 @@ async function _refreshAll(signal) {
     }
   }
 
+  // A foreign listing's currency is learned from its Yahoo quote, so its rate
+  // may only be needed now; without it the row can't join the dollar totals.
+  {
+    const need = _fxCodesNeeded().filter(c => !_fxRates[c]);
+    if (need.length > 0) await fetchFxRates(need).catch(() => {});
+    if (signal && signal.aborted) return;
+  }
+
   // Estimate bid/ask from current price inline (avoids extra render pass)
   for (const sym of symbols) {
     const q = quoteData[sym];
     if (!q || errorSymbols.has(sym) || q.price == null) continue;
     const price = q.price;
     if ((q.bid == null || q.bidEstimated) || (q.ask == null || q.askEstimated)) {
-      const spread = price > 100 ? 0.02 : price > 10 ? 0.01 : 0.005;
-      if (q.bid == null || q.bidEstimated) { q.bid = +(price - spread).toFixed(4); q.bidEstimated = true; }
-      if (q.ask == null || q.askEstimated) { q.ask = +(price + spread).toFixed(4); q.askEstimated = true; }
+      const spread = _estSpread(price);
+      if (q.bid == null || q.bidEstimated) { q.bid = +(price - spread).toPrecision(6); q.bidEstimated = true; }
+      if (q.ask == null || q.askEstimated) { q.ask = +(price + spread).toPrecision(6); q.askEstimated = true; }
     }
   }
 
@@ -6830,12 +7394,15 @@ async function _refreshAll(signal) {
   // saturating the shared proxy pool. Non-proxy tasks (Alpaca, CoinGecko) run in parallel.
   const directTasks = [];
   // Alpaca supplemental: avg volume, 52-week range from historical bars (only if needed)
-  if (hasAlpaca && symbols.some(s => quoteData[s] && quoteData[s].avgVolume == null && !isCryptoSymbol(s) && !isCommoditySymbol(s))) {
+  if (hasAlpaca && symbols.some(s => quoteData[s] && quoteData[s].avgVolume == null && !isNonStock(s))) {
     directTasks.push(fetchAlpacaSupplemental(symbols));
   }
   // CoinGecko supplemental: 52-week range, YTD/6M/1Y perf for crypto (only if needed)
   if (hasCrypto && symbols.some(s => COINGECKO_IDS[s] && quoteData[s] && (quoteData[s].wk52High == null || quoteData[s].perfYTD == null))) {
     directTasks.push(fetchCryptoSupplemental(symbols));
+  }
+  if (symbols.some(isCurrencySymbol) && !_fxHistoryDone) {
+    directTasks.push(fetchFxSupplemental(symbols));
   }
 
   // Proxy-dependent tasks run sequentially to avoid saturating the shared proxy
@@ -6844,8 +7411,8 @@ async function _refreshAll(signal) {
   // does nothing for a keyless user.
   const proxyTask = (async () => {
     if (needsPerf.length > 0) {
-      await fetchPerformanceData(needsPerf, signal);
-      needsPerf.forEach(s => fetchedPerformance.add(s));
+      const triedPerf = await fetchPerformanceData(needsPerf, signal);
+      (triedPerf || []).forEach(s => fetchedPerformance.add(s));
     }
     if (signal && signal.aborted) return;
     if (needsSummary.length > 0) await fillFundamentals(needsSummary, signal);
@@ -6868,7 +7435,7 @@ async function _refreshAll(signal) {
   const needsAfterHours = symbols.filter(s => {
     const q = quoteData[s];
     return q && !errorSymbols.has(s) && !fetchedAfterHours.has(s) &&
-      !isCryptoSymbol(s) && !isCommoditySymbol(s) &&
+      !isNonStock(s) &&
       // Skip while the market is OPEN: there's no fresh pre/post data to find
       // mid-session, but postMarketPrice stays null all day — without this gate
       // every refresh re-fired the per-symbol v8 chart hunt for the whole
@@ -6884,14 +7451,18 @@ async function _refreshAll(signal) {
   if (needsAfterHours.length > 0) {
     let ahUpdated = false;
     const stillNeeds = needsAfterHours;
+    const ahStart = Date.now();
+    const ahTried = new Set();
     if (stillNeeds.length > 0) {
       // Process sequentially with delays to avoid proxy rate limits
       for (let i = 0; i < stillNeeds.length; i++) {
         // This per-symbol hunt can run for a while on large portfolios — stop
         // issuing new proxy calls once the refresh is superseded.
         if (signal && signal.aborted) break;
+        if (_proxyFailedSince(ahStart)) break;
         if (i > 0) await new Promise(r => setTimeout(r, AH_CHART_DELAY));
         const sym = stillNeeds[i];
+        ahTried.add(sym);
         await (async () => {
           const q = quoteData[sym];
           if (!q) return;
@@ -6926,7 +7497,7 @@ async function _refreshAll(signal) {
     }
     if (!(signal && signal.aborted)) {
       const now = Date.now();
-      for (const s of needsAfterHours) {
+      for (const s of ahTried) {
         const q = quoteData[s];
         if (q && q.postMarketPrice == null && q.preMarketPrice == null) _ahLastMiss.set(s, now);
       }
@@ -6975,6 +7546,46 @@ async function _refreshAll(signal) {
       if (_deferredCommodityAbort === deferAbort) _deferredCommodityAbort = null;
     })();
   }
+}
+
+// ==================== POSITION FIGURES ====================
+// A position's market value and P&L in US dollars, from its quote. Every view -
+// table, cards, summary, charts, export, sort - goes through this, so a foreign
+// listing is converted the same way everywhere. Price, change and cost basis
+// stay in the listing's own currency (a SHOP.TO cost basis is entered in
+// Canadian dollars, like its price), and P&L % needs no conversion at all.
+// Dollar figures are null while the rate is unknown, rather than guessed.
+// Half-spread for an ESTIMATED bid/ask (shown with "~"). A flat half-cent was
+// fine for a share price and absurd below a dollar: a 0.0063 yen read 0.0013 /
+// 0.0113. Under a dollar it scales with the price instead.
+function _estSpread(price) {
+  return price > 100 ? 0.02 : price > 10 ? 0.01 : price >= 1 ? 0.005 : Math.abs(price) * 0.0005;
+}
+function positionFigures(pos, q) {
+  q = q || {};
+  const price = q.price, change = q.change;
+  const fx = usdPerUnit(q);
+  const shares = pos.shares, cost = pos.costBasis;
+  const ok = v => v != null && fx != null;
+  const pl = (price != null && cost) ? (price - cost) * shares : null;
+  return {
+    price, change, changePct: q.changePct, fx,
+    mktValue: ok(price) ? price * shares * fx : null,
+    dayPL: ok(change) ? change * shares * fx : null,
+    totalPL: ok(pl) ? pl * fx : null,
+    totalPLPct: pl != null ? (pl / (Math.abs(shares) * cost)) * 100 : null,
+    costTotal: (cost && fx != null) ? cost * Math.abs(shares) * fx : null,
+  };
+}
+// The label after a foreign listing's price: "CAD", "GBp" (pence). Empty for USD.
+function _isUsdQuote(q) { return !q || !q.currency || q.currency === 'USD'; }
+function ccyLabelHtml(q) {
+  const c = q && q.currency;
+  if (!c || c === 'USD') return '';
+  const tip = FX_SUBUNITS[c] ? 'Quoted in ' + (c === 'GBp' || c === 'GBX' ? 'pence' : 'hundredths of a ' + FX_SUBUNITS[c][0])
+    : 'Quoted in ' + (FX_NAMES[c] || c);
+  const rate = usdPerUnit(q);
+  return `<span class="ccy" tabindex="0" data-why="${escAttr(tip + (rate == null ? '. No exchange rate yet, so it is left out of the dollar totals.' : '; totals are converted to US dollars.'))}">${esc(c)}</span>`;
 }
 
 // ==================== FORMATTING ====================
@@ -7042,6 +7653,17 @@ function fmtPrice(n) {
 function fmtChange(chg, price) {
   if (chg == null || isNaN(chg)) return '\u2014';
   return Math.abs(price) >= 1 ? _nf(2, 2).format(chg) : fmtPrice(chg);
+}
+// Exchange rates are read to four decimals (1.0944, not 1.09), and their moves
+// with them; a sub-cent rate like the yen's keeps fmtPrice's scaling.
+function fmtPx(sym, v) {
+  if (v == null || isNaN(v)) return '—';
+  return (isCurrencySymbol(sym) && Math.abs(v) >= 0.01) ? _nf(4, 4).format(v) : fmtPrice(v);
+}
+function fmtChg(sym, chg, price) {
+  if (chg == null || isNaN(chg)) return '—';
+  if (isCurrencySymbol(sym)) return Math.abs(price) >= 0.01 ? _nf(4, 4).format(chg) : fmtPrice(chg);
+  return fmtChange(chg, price);
 }
 function fmtDollar(n) {
   if (n == null || isNaN(n)) return '\u2014';
@@ -7115,7 +7737,7 @@ function delayMarkHtml(q, sym) {
   if (!q) return '';
   // A token's price stands in for the stock's; say so the same way a delay is
   // said, with the reason in the tooltip. (It is live for the token, so no D.)
-  if (q.tokenNote) return `<sup class="delay-mark" title="${escAttr(q.tokenNote)}">T</sup>`;
+  if (q.tokenNote) return `<sup class="delay-mark" tabindex="0" data-why="${escAttr(q.tokenNote)}">T</sup>`;
   let mins = q.delayedBy, note = q.delayedNote;
   if (mins == null) {
     // Nothing has claimed this price either way yet, so fall back to what the
@@ -7131,7 +7753,8 @@ function delayMarkHtml(q, sym) {
     mins = 15; note = 'Futures feed is delayed at the exchange';
   }
   if (!(mins > 0)) return '';
-  return `<sup class="delay-mark" title="${escAttr((note || 'Delayed quote') + ' — about ' + mins + ' min behind')}">D</sup>`;
+  const when = mins >= 1440 ? '' : ' — about ' + mins + ' min behind';
+  return `<sup class="delay-mark" tabindex="0" data-why="${escAttr((note || 'Delayed quote') + when)}">D</sup>`;
 }
 function afterHoursHtml(q, price, opts) {
   const labels = !!(opts && opts.labels);
@@ -7207,9 +7830,69 @@ const _UNAVAILABLE_TIP = 'Without an API key, this stock\u2019s only price sourc
   'free public proxy that isn\u2019t answering right now. It keeps retrying. A free Alpaca or FinnHub key ' +
   '(Settings) prices every US stock directly.';
 function _isUnavailableNow(sym) {
-  if (isCryptoSymbol(sym) || isCommoditySymbol(sym) || !attemptedSymbols.has(sym) || !_proxyDown()) return false;
+  if (isNonStock(sym) || !attemptedSymbols.has(sym) || !_proxyDown()) return false;
   const k = alpacaDataKeys();
   return !getApiKey() && !(k.keyId && k.secret) && !getFmpKey();
+}
+// ---- Why a cell is empty, in words ----
+function _agoText(t) {
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 90) return s + ' s ago';
+  const m = Math.round(s / 60);
+  return m < 90 ? m + ' min ago' : Math.round(m / 60) + ' h ago';
+}
+// The state of the free public proxy every Yahoo request goes through.
+function _proxyStatusText() {
+  if (!_proxyOkAt && !_proxyFailAt) return 'The public proxy that reaches Yahoo Finance hasn\u2019t been needed yet this session.';
+  if (_proxyDown()) {
+    return 'The free public proxy that reaches Yahoo Finance is not answering right now (it last failed ' + _agoText(_proxyFailAt)
+      + '; ' + (_proxyOkAt ? 'last worked ' + _agoText(_proxyOkAt) : 'it hasn\u2019t worked once this session') + ').';
+  }
+  return 'The public proxy that reaches Yahoo Finance last answered ' + _agoText(_proxyOkAt) + '.';
+}
+function _hasStockKey() { const k = alpacaDataKeys(); return !!(getApiKey() || (k.keyId && k.secret) || getFmpKey()); }
+// A span that explains itself on hover or tap.
+function whyHtml(label, why, style) {
+  return '<span class="why" tabindex="0" role="note" data-why="' + escAttr(why) + '"' + (style ? ' style="' + style + '"' : '') + '>' + label + '</span>';
+}
+// The price cell of a row without a price: what it says, and why.
+function rowStatusHtml(sym, q, isError, short) {
+  const name = displaySymbol(sym);
+  if (isError) {
+    return whyHtml(short ? 'Unknown' : 'Unknown ticker', 'No price source recognises ' + name + '. '
+      + (_hasStockKey() ? 'FinnHub / Alpaca returned nothing for it on two refreshes in a row' : 'Yahoo Finance said it has no data for this symbol')
+      + '. Check the spelling; a non-US listing needs its exchange suffix, such as VOD.L (London) or SHOP.TO (Toronto).', 'color:#e55');
+  }
+  if (_isUnavailableNow(sym)) {
+    return whyHtml('unavailable', _UNAVAILABLE_TIP + ' ' + _proxyStatusText(), 'color:#999');
+  }
+  if (!attemptedSymbols.has(sym)) return whyHtml('loading...', 'Asking the price sources for ' + name + '\u2019s first price.', 'color:#4a9eff');
+  let why;
+  const ccy = currencyCodeOf(sym);
+  if (ccy) why = 'No exchange rate for the ' + FX_NAMES[ccy] + ' yet. It comes from Kraken (majors) or the ECB\u2019s daily rates; both are retried on every refresh.';
+  else if (isCryptoSymbol(sym)) why = 'None of the crypto sources (CoinGecko, Coinbase, Binance.US, Kraken, Alpaca) has returned a price for ' + name + ' yet. Retrying every refresh.';
+  else if (isCommoditySymbol(sym)) why = 'This futures price comes from Yahoo Finance through a free public proxy. ' + _proxyStatusText() + ' Retrying in the background.';
+  else if (!_hasStockKey() && _xstockPairFor(sym)) why = 'Kraken lists a token for ' + name + ', but its order book is too thin to price from right now (wider than 5%), which is common after the 4 pm close. ' + _proxyStatusText() + ' Retrying.';
+  else if (!_hasStockKey()) why = 'Without an API key, ' + name + ' is priced from Yahoo Finance through a free public proxy. ' + _proxyStatusText() + ' Retrying about once a minute; a free Alpaca or FinnHub key prices US stocks directly.';
+  else if (!/^[A-Z]{1,5}(\.[A-C])?$/.test(sym)) why = name + ' isn\u2019t a US listing, so FinnHub and Alpaca don\u2019t cover it; it comes from Yahoo Finance through a free public proxy. ' + _proxyStatusText();
+  else why = 'FinnHub / Alpaca haven\u2019t returned a price for ' + name + ' yet. Retrying every refresh.';
+  return whyHtml('retrying...', why, 'color:#f0ad4e');
+}
+// The dash where a priced row has no day change.
+function changeMissingHtml(sym, q) {
+  let why = 'No previous close for ' + displaySymbol(sym) + ' yet, so there is no day change to show.';
+  if (q && q.tokenNote && !q.prevClose) {
+    why += ' A token-priced stock\u2019s previous close comes from Yahoo Finance through a free public proxy (or, for a busy token, its own price at the close). ' + _proxyStatusText();
+  } else if (isCommoditySymbol(sym)) {
+    why += ' It comes with the futures quote from Yahoo Finance. ' + _proxyStatusText();
+  }
+  return whyHtml('\u2014', why, 'color:#777');
+}
+// The dash where a priced row has no dollar value (no exchange rate).
+function valueMissingHtml(q) {
+  const c = q && q.currency;
+  const code = c && FX_SUBUNITS[c] ? FX_SUBUNITS[c][0] : c;
+  return whyHtml('\u2014', 'No exchange rate for ' + (FX_NAMES[code] || code) + ' yet, so this row is left out of the dollar totals until one arrives.', 'color:#777');
 }
 function getCellHtml(col, pos, q, computed) {
   const { price, change, changePct, mktValue, dayPL, totalPL, totalPLPct, ahDisplay, priceCell, sym, noteVal } = computed;
@@ -7235,17 +7918,17 @@ function getCellHtml(col, pos, q, computed) {
       // per row was ~32 ms of a 123 ms 60-row repaint — the single largest cost
       // in the render.
       _ttl += _notifPermSuffix();
-      return `<td class="sym"><span class="sym-link" onclick="event.stopPropagation();openRowMenu('${sym}',this)" title="Quick actions">${sym}</span><span class="${_cls}" onclick="event.stopPropagation();openAlertPopover('${sym}',this)" title="${_ttl}">&#128276;</span></td>`;
+      return `<td class="sym"><span class="sym-link" onclick="event.stopPropagation();openRowMenu('${sym}',this)" title="Quick actions">${esc(displaySymbol(pos.symbol))}</span><span class="${_cls}" onclick="event.stopPropagation();openAlertPopover('${sym}',this)" title="${_ttl}">&#128276;</span></td>`;
     }
-    case 'name': { const _nm = quoteName(pos.symbol, q); return `<td class="left" style="color:#888; max-width:140px; overflow:hidden; text-overflow:ellipsis; cursor:pointer;" title="${escAttr(_nm)}" onclick="event.stopPropagation();openRowMenu('${sym}',this)">${computed.isError ? '<span class="error-text">Not found</span>' : esc(_nm)}</td>`; }
+    case 'name': { const _nm = quoteName(pos.symbol, q); return `<td class="left" style="color:#888; max-width:140px; overflow:hidden; text-overflow:ellipsis; cursor:pointer;" title="${escAttr(_nm)}" onclick="event.stopPropagation();openRowMenu('${sym}',this)">${computed.isError ? whyHtml('Not found', 'No price source recognises ' + displaySymbol(pos.symbol) + '. Check the spelling; a non-US listing needs its exchange suffix, such as VOD.L or SHOP.TO.', 'color:#e55') : esc(_nm)}</td>`; }
     case 'last': return `<td class="${cc(change)}">${priceCell}</td>`;
-    case 'change': return `<td class="${cc(change)}">${change != null ? (change >= 0 ? '+' : '') + fmtChange(change, price) : '\u2014'}</td>`;
+    case 'change': return `<td class="${cc(change)}">${change != null ? (change >= 0 ? '+' : '') + fmtChg(pos.symbol, change, price) : (price != null ? changeMissingHtml(pos.symbol, q) : '\u2014')}</td>`;
     case 'changePct': return `<td class="${cc(changePct)}">${changePct != null ? fmtPct(changePct) : '\u2014'}</td>`;
     case 'afterHours': return `<td>${ahDisplay}</td>`;
     case 'shares': return `<td><div class="num-wrap"><input class="cell-input" type="number" value="${pos.shares}" onchange="updateShares('${sym}', this.value)" /><div class="num-spin"><button onclick="stepInput(this,1,'${sym}','shares')">&#9650;</button><button onclick="stepInput(this,-1,'${sym}','shares')">&#9660;</button></div></div></td>`;
     case 'costBasis': return `<td><div class="num-wrap"><input class="cell-input" type="number" step="0.01" value="${pos.costBasis || ''}" onchange="updateCost('${sym}', this.value)" placeholder="\u2014" /><div class="num-spin"><button onclick="stepInput(this,0.01,'${sym}','cost')">&#9650;</button><button onclick="stepInput(this,-0.01,'${sym}','cost')">&#9660;</button></div></div></td>`;
     case 'date': return `<td><input class="cell-input" type="date" value="${escAttr(pos.purchaseDate || '')}" onchange="updateDate('${sym}', this.value)" style="width:110px;" /></td>`;
-    case 'mktValue': return `<td>${mktValue != null ? fmtDollar(mktValue) : '\u2014'}</td>`;
+    case 'mktValue': return `<td>${mktValue != null ? fmtDollar(mktValue) : (price != null ? valueMissingHtml(q) : '\u2014')}</td>`;
     case 'dayPL': return `<td class="${cc(dayPL)}">${dayPL != null ? fmtDollar(dayPL) : '\u2014'}</td>`;
     case 'divYield': return `<td>${fmtDivYield(q.dividend, q.dividendYield)}</td>`;
     case 'exDiv': return `<td style="font-size:11px;">${escShort(q.exDivDate)}</td>`;
@@ -7274,13 +7957,13 @@ function getCellHtml(col, pos, q, computed) {
         // never have it. For stocks, the only reliable source is a FinnHub key \u2014
         // so when none is set, point the user at it; otherwise the symbol simply
         // isn't covered. dotted underline + cursor:help invites the hover.
-        if (isCryptoSymbol(sym) || isCommoditySymbol(sym)) {
-          return `<td title="Analyst ratings are not available for crypto or commodities" style="cursor:help; color:#555;">\u2014</td>`;
+        if (isNonStock(sym)) {
+          return `<td data-why="Analyst ratings are only available for stocks" style="cursor:help; color:#555;">\u2014</td>`;
         }
         const _at = getApiKey()
           ? 'No analyst coverage for this symbol'
           : 'Add a free FinnHub API key in Settings to show analyst ratings';
-        return `<td title="${escAttr(_at)}" style="cursor:help; ${getApiKey() ? '' : 'text-decoration:underline; text-decoration-style:dotted; text-decoration-color:#555; text-underline-offset:2px;'}">\u2014</td>`;
+        return `<td data-why="${escAttr(_at)}" style="cursor:help; ${getApiKey() ? '' : 'text-decoration:underline; text-decoration-style:dotted; text-decoration-color:#555; text-underline-offset:2px;'}">\u2014</td>`;
       }
       const sc = _finiteOrNull(q.analystScore);
       const _ac = _countOrNull(q.analystCount);
@@ -7405,10 +8088,10 @@ function getSortValue(pos, q) {
     case 'shares': return pos.shares;
     case 'costBasis': return pos.costBasis || 0;
     case 'date': return pos.purchaseDate || '';
-    case 'mktValue': return (price || 0) * pos.shares;
-    case 'dayPL': return (q.change || 0) * pos.shares;
-    case 'totalPL': return pos.costBasis ? ((price || 0) - pos.costBasis) * pos.shares : 0;
-    case 'totalPLPct': return pos.costBasis ? (((price || 0) - pos.costBasis) * pos.shares) / (Math.abs(pos.shares) * pos.costBasis) * 100 : 0;
+    case 'mktValue': return positionFigures(pos, q).mktValue || 0;
+    case 'dayPL': return positionFigures(pos, q).dayPL || 0;
+    case 'totalPL': return positionFigures(pos, q).totalPL || 0;
+    case 'totalPLPct': return positionFigures(pos, q).totalPLPct || 0;
     case 'prevClose': return q.prevClose || 0;
     case 'open': return q.open || 0;
     case 'bid': return q.bid || 0;
@@ -7513,10 +8196,7 @@ function renderTable(force) {
     const price = q.price;
     const change = q.change;
     const changePct = q.changePct;
-    const mktValue = price != null ? price * pos.shares : null;
-    const dayPL = change != null ? change * pos.shares : null;
-    const totalPL = (price != null && pos.costBasis) ? (price - pos.costBasis) * pos.shares : null;
-    const totalPLPct = (totalPL != null && pos.costBasis) ? (totalPL / (Math.abs(pos.shares) * pos.costBasis)) * 100 : null;
+    const { mktValue, dayPL, totalPL, totalPLPct } = positionFigures(pos, q);
 
     let flashClass = '';
     if (prevPrices[pos.symbol] != null && price != null) {
@@ -7534,21 +8214,15 @@ function renderTable(force) {
     // Status cell content for price column
     let priceCell;
     if (isError) {
-      priceCell = '<span class="error-text">Unknown ticker</span>';
+      priceCell = rowStatusHtml(pos.symbol, q, true);
     } else if (price == null) {
       // "retrying..." for ANY symbol that already had a full failed fetch attempt
       // (attemptedSymbols is only set after a refresh pass completes). Stocks used
       // to stay on "loading..." here, which read as stuck-forever when the proxied
       // stock sources were down — "retrying..." is what's actually happening.
-      if (_isUnavailableNow(pos.symbol)) {
-        priceCell = '<span style="color:#888; cursor:help; text-decoration:underline dotted #555;" title="' + escAttr(_UNAVAILABLE_TIP) + '">unavailable</span>';
-      } else if (attemptedSymbols.has(pos.symbol)) {
-        priceCell = '<span style="color:#f0ad4e">retrying...</span>';
-      } else {
-        priceCell = '<span style="color:#4a9eff">loading...</span>';
-      }
+      priceCell = rowStatusHtml(pos.symbol, q, false);
     } else {
-      priceCell = (q.priceEstimated ? '~' : '') + fmtPrice(price) + delayMarkHtml(q, pos.symbol);
+      priceCell = (q.priceEstimated ? '~' : '') + fmtPx(pos.symbol, price) + ccyLabelHtml(q) + delayMarkHtml(q, pos.symbol);
     }
 
     // Compute alertTriggered once per row; reused by rowClass and the bell icon
@@ -7596,44 +8270,45 @@ function updatePriceCells() {
           // WS tick); innerHTML only when a delay marker has to ride along, so a
           // light tick can't silently strip the "D" a full render put there and
           // repaint a delayed price as though it were live.
-          const mark = delayMarkHtml(q, sym);
+          const mark = ccyLabelHtml(q) + delayMarkHtml(q, sym);
           // No price: keep what the full render drew there ("retrying...",
           // "unavailable", "Unknown ticker"), as the mobile patch does. Writing
           // a dash erased it on the first light tick, leaving a row that looked
           // empty rather than one that said why.
           if (price == null) { /* leave the placeholder */ }
-          else if (mark) td.innerHTML = (q.priceEstimated ? '~' : '') + fmtPrice(price) + mark;
-          else td.textContent = fmtPrice(price);
+          else if (mark) td.innerHTML = (q.priceEstimated ? '~' : '') + fmtPx(sym, price) + mark;
+          else td.textContent = fmtPx(sym, price);
           break;
         }
         case 'change':
           td.className = cc(change);
-          td.textContent = change != null ? (change >= 0 ? '+' : '') + fmtChange(change, price) : '\u2014';
+          if (change != null) td.textContent = (change >= 0 ? '+' : '') + fmtChg(sym, change, price);
+          else if (price != null && !td.querySelector('.why')) td.innerHTML = changeMissingHtml(sym, q);
           break;
         case 'changePct':
           td.className = cc(changePct);
           td.textContent = changePct != null ? fmtPct(changePct) : '\u2014';
           break;
         case 'mktValue': {
-          const mv = price != null ? price * pos.shares : null;
-          td.textContent = mv != null ? fmtDollar(mv) : '\u2014';
+          const mv = positionFigures(pos, q).mktValue;
+          if (mv != null) td.textContent = fmtDollar(mv);
+          else if (price != null && !td.querySelector('.why')) td.innerHTML = valueMissingHtml(q);
           break;
         }
         case 'dayPL': {
-          const dp = change != null ? change * pos.shares : null;
+          const dp = positionFigures(pos, q).dayPL;
           td.className = cc(dp);
           td.textContent = dp != null ? fmtDollar(dp) : '\u2014';
           break;
         }
         case 'totalPL': {
-          const tp = (price != null && pos.costBasis) ? (price - pos.costBasis) * pos.shares : null;
+          const tp = positionFigures(pos, q).totalPL;
           td.className = cc(tp);
           td.textContent = tp != null ? fmtDollar(tp) : '\u2014';
           break;
         }
         case 'totalPLPct': {
-          const tp2 = (price != null && pos.costBasis) ? (price - pos.costBasis) * pos.shares : null;
-          const pct = (tp2 != null && pos.costBasis) ? (tp2 / (Math.abs(pos.shares) * pos.costBasis)) * 100 : null;
+          const pct = positionFigures(pos, q).totalPLPct;
           td.className = cc(pct);
           td.textContent = pct != null ? fmtPct(pct) : '\u2014';
           break;
@@ -7706,10 +8381,10 @@ function updateMobileCardPrices() {
     if (priceEl && price != null) {
       // Mirror the desktop patch: keep the cheap textContent path, and only
       // reach for innerHTML when a delay marker needs to survive the tick.
-      const mark = delayMarkHtml(q, sym);
-      const est = q.priceEstimated ? '~' : '';
-      if (mark) priceEl.innerHTML = est + '$' + fmtPrice(price) + mark;
-      else priceEl.textContent = est + '$' + fmtPrice(price);
+      const mark = ccyLabelHtml(q) + delayMarkHtml(q, sym);
+      const est = (q.priceEstimated ? '~' : '') + (_isUsdQuote(q) ? '$' : '');
+      if (mark) priceEl.innerHTML = est + fmtPx(sym, price) + mark;
+      else priceEl.textContent = est + fmtPx(sym, price);
       applySignClass(priceEl, change);
     }
 
@@ -7717,17 +8392,14 @@ function updateMobileCardPrices() {
     const changeEl = card.querySelector('.mobile-card-change');
     if (changeEl) {
       let txt = '';
-      if (change != null) txt += (change >= 0 ? '+' : '') + fmtChange(change, price);
+      if (change != null) txt += (change >= 0 ? '+' : '') + fmtChg(sym, change, price);
       if (changePct != null) txt += (txt ? ' ' : '') + '(' + fmtPct(changePct) + ')';
       changeEl.textContent = txt;
       applySignClass(changeEl, changePct);
     }
 
     // Derived detail items — only the ones that depend on live price
-    const mv = price != null ? price * pos.shares : null;
-    const dayPL = change != null ? change * pos.shares : null;
-    const totalPL = (price != null && pos.costBasis) ? (price - pos.costBasis) * pos.shares : null;
-    const totalPLPct = (totalPL != null && pos.costBasis) ? (totalPL / (Math.abs(pos.shares) * pos.costBasis)) * 100 : null;
+    const { mktValue: mv, dayPL, totalPL, totalPLPct } = positionFigures(pos, q);
 
     const mvEl = card.querySelector('.mobile-detail-item[data-col="mktValue"] .mobile-detail-value');
     if (mvEl) mvEl.textContent = mv != null ? fmtDollar(mv) : '\u2014';
@@ -7785,14 +8457,14 @@ function getVisibleSymbols(margin = 600) {
 function _needsFundamentals(s) {
   const q = quoteData[s];
   if (!q || fetchedSummary.has(s) || errorSymbols.has(s)) return false;
-  if (isCryptoSymbol(s) || isCommoditySymbol(s)) return false;
+  if (isNonStock(s)) return false;
   if (q.marketCap == null || q.pe == null || q.beta == null || q.eps == null) return true;
   if (q.bid == null || q.bidEstimated) return true;
   return false;
 }
 function _needsPerf(s) {
   const q = quoteData[s];
-  return !!(q && !errorSymbols.has(s) && !fetchedPerformance.has(s) && !isCryptoSymbol(s) &&
+  return !!(q && !errorSymbols.has(s) && !fetchedPerformance.has(s) && !isCryptoSymbol(s) && !isCurrencySymbol(s) &&
     (q.perfYTD == null || q.perf6M == null || q.perf1Y == null));
 }
 let _enrichInFlight = false;
@@ -7813,7 +8485,7 @@ async function enrichVisible() {
   if (needPerf.length === 0 && needFund.length === 0) return;
   _enrichInFlight = true;
   try {
-    if (needPerf.length) { await fetchPerformanceData(needPerf); needPerf.forEach(s => fetchedPerformance.add(s)); }
+    if (needPerf.length) { const t = await fetchPerformanceData(needPerf); (t || []).forEach(s => fetchedPerformance.add(s)); }
     if (needFund.length) await fillFundamentals(needFund);
     renderTable(); updateSummary(); saveQuotes();
   } catch (e) { dbg('enrichVisible failed:', e && e.message); }
@@ -7838,7 +8510,7 @@ function saveSort() {
 }
 function restoreSort() {
   try {
-    const s = JSON.parse(localStorage.getItem('stonks_sort') || 'null');
+    const s = JSON.parse(appStorage.getItem('stonks_sort') || 'null');
     if (s && typeof s.col === 'string' && COLUMNS.some(c => c.key === s.col && c.sortable)) {
       sortCol = s.col;
       sortAsc = s.asc !== false;
@@ -8068,7 +8740,17 @@ function renderLightTick() {
   updateSummary();
 }
 // Re-render when crossing the mobile breakpoint
-window.matchMedia('(max-width: 768px)').addEventListener('change', () => { renderTable(); updateSummary(); syncHScrollProxy(); });
+// Crossing the breakpoint swaps cards for the table (or back). On a folding
+// phone that happens mid-use: unfolding while typing a quantity on a card
+// destroyed the input before it ever fired 'change', so the edit was lost.
+// Commit whatever is being typed first, then rebuild: blurring an edited input
+// fires its own 'change' (exactly once - dispatching one as well saved the edit
+// twice and left two undo steps).
+window.matchMedia('(max-width: 768px)').addEventListener('change', () => {
+  const a = document.activeElement;
+  if (a && a.matches && a.matches('#mobile-cards input, #portfolio-body input')) a.blur();
+  renderTable(true); updateSummary(); syncHScrollProxy();
+});
 
 // ---- Mobile sort UI helpers ----
 function syncMobileSortUI() {
@@ -8137,10 +8819,7 @@ function renderMobileCards() {
     const price = q.price;
     const change = q.change;
     const changePct = q.changePct;
-    const mktValue = price != null ? price * pos.shares : null;
-    const dayPL = change != null ? change * pos.shares : null;
-    const totalPL = (price != null && pos.costBasis) ? (price - pos.costBasis) * pos.shares : null;
-    const totalPLPct = (totalPL != null && pos.costBasis) ? (totalPL / (Math.abs(pos.shares) * pos.costBasis)) * 100 : null;
+    const { mktValue, dayPL, totalPL, totalPLPct } = positionFigures(pos, q);
     const sym = escAttr(pos.symbol);
 
     let flashClass = '';
@@ -8152,18 +8831,12 @@ function renderMobileCards() {
     // Price display
     let priceHtml;
     if (isError) {
-      priceHtml = '<span class="error-text">Unknown</span>';
+      priceHtml = rowStatusHtml(pos.symbol, q, true, true);
     } else if (price == null) {
       // Any attempted symbol without a price is retrying, not loading (see desktop)
-      if (_isUnavailableNow(pos.symbol)) {
-        priceHtml = '<span style="color:#888" title="' + escAttr(_UNAVAILABLE_TIP) + '">unavailable</span>';
-      } else if (attemptedSymbols.has(pos.symbol)) {
-        priceHtml = '<span style="color:#f0ad4e">retrying...</span>';
-      } else {
-        priceHtml = '<span style="color:#4a9eff">loading...</span>';
-      }
+      priceHtml = rowStatusHtml(pos.symbol, q, false);
     } else {
-      priceHtml = (q.priceEstimated ? '~' : '') + '$' + fmtPrice(price) + delayMarkHtml(q, pos.symbol);
+      priceHtml = (q.priceEstimated ? '~' : '') + (_isUsdQuote(q) ? '$' : '') + fmtPx(pos.symbol, price) + ccyLabelHtml(q) + delayMarkHtml(q, pos.symbol);
     }
 
     // After hours — hidden during the regular session (stale otherwise)
@@ -8181,10 +8854,10 @@ function renderMobileCards() {
       analystTap = ` onclick="event.stopPropagation();openAnalystPopover('${sym}',this)" style="cursor:pointer; text-decoration:underline; text-decoration-style:dotted; text-decoration-color:#555; text-underline-offset:2px;"`;
     } else {
       // Same discoverability hint as the desktop cell (see getCellHtml).
-      const _at = (isCryptoSymbol(pos.symbol) || isCommoditySymbol(pos.symbol))
-        ? 'Not available for crypto or commodities'
+      const _at = isNonStock(pos.symbol)
+        ? 'Only available for stocks'
         : (getApiKey() ? 'No analyst coverage for this symbol' : 'Add a free FinnHub API key in Settings to show analyst ratings');
-      analystTap = ` title="${escAttr(_at)}"`;
+      analystTap = ` data-why="${escAttr(_at)}"`;
     }
 
     const isExpanded = expandedSymbols.has(pos.symbol);
@@ -8206,7 +8879,7 @@ function renderMobileCards() {
         <span class="mobile-drag-handle" style="${sortCol ? 'display:none;' : ''}" title="Drag to reorder">&#9776;</span>
         <div class="mobile-card-left">
           <div class="mobile-card-sym">
-            ${sym}${(() => {
+            ${esc(displaySymbol(pos.symbol))}${(() => {
               const _ma = alerts[pos.symbol];
               const _mHas = _ma && (_ma.above != null || _ma.below != null);
               if (!_mHas) return '';
@@ -8218,7 +8891,7 @@ function renderMobileCards() {
             <span class="mobile-card-name">${isError ? '<span class="error-text">Not found</span>' : esc(quoteName(pos.symbol, q))}</span>
           </div>
           <div class="mobile-card-row2">
-            <span>${pos.shares} shares${pos.costBasis ? ' @ $' + fmt(pos.costBasis) : ''}</span>
+            <span>${pos.shares} ${isCurrencySymbol(pos.symbol) ? esc(currencyCodeOf(pos.symbol)) : 'shares'}${pos.costBasis ? ' @ ' + (_isUsdQuote(q) ? '$' : '') + fmtPrice(pos.costBasis) + (_isUsdQuote(q) ? '' : ' ' + esc(q.currency)) : ''}</span>
             <!-- Always emitted (empty when there's no AH value) so
                  updateMobileCardPrices can patch it without a full re-render.
                  The row is justify-content:space-between, so an empty span is
@@ -8229,7 +8902,7 @@ function renderMobileCards() {
         <div class="mobile-card-right">
           <div class="mobile-card-price ${cc(change)}">${priceHtml}</div>
           <div class="mobile-card-change ${cc(changePct)}">
-            ${change != null ? (change >= 0 ? '+' : '') + fmtChange(change, price) : ''}
+            ${change != null ? (change >= 0 ? '+' : '') + fmtChg(pos.symbol, change, price) : (price != null ? changeMissingHtml(pos.symbol, q) : '')}
             ${changePct != null ? '(' + fmtPct(changePct) + ')' : ''}
           </div>
         </div>
@@ -8237,7 +8910,7 @@ function renderMobileCards() {
       <div class="mobile-card-expand">\u25BC</div>
       <div class="mobile-card-detail">
         <div class="mobile-detail-grid">
-          ${item('mktValue',   'Mkt Value',  mktValue != null ? fmtDollar(mktValue) : '\u2014')}
+          ${item('mktValue',   'Mkt Value',  mktValue != null ? fmtDollar(mktValue) : (price != null ? valueMissingHtml(q) : '\u2014'))}
           ${showItem('dayPL') ? `<div class="mobile-detail-item" data-col="dayPL"><span class="mobile-detail-label">Day P&L</span><span class="mobile-detail-value ${cc(dayPL)}">${dayPL != null ? fmtDollar(dayPL) : '\u2014'}</span></div>` : ''}
           ${showItem('totalPL') ? `<div class="mobile-detail-item" data-col="totalPL"><span class="mobile-detail-label">Total P&L</span><span class="mobile-detail-value ${cc(totalPL)}">${totalPL != null ? fmtDollar(totalPL) : '\u2014'}</span></div>` : ''}
           ${showItem('totalPLPct') ? `<div class="mobile-detail-item" data-col="totalPLPct"><span class="mobile-detail-label">P&L %</span><span class="mobile-detail-value ${cc(totalPLPct)}">${totalPLPct != null ? fmtPct(totalPLPct) : '\u2014'}</span></div>` : ''}
@@ -8486,9 +9159,11 @@ function exportCSV() {
   // Exporting the ambiguous name meant re-importing our own file divided the
   // basis by the share count (150 came back as 15). This spelling hits the
   // per-share matcher's first exact name, so an export now round-trips.
+  // Price, change and cost are in the listing's currency (the Currency column);
+  // market value and P&L are in US dollars, as on screen.
   const cols = ['Symbol','Name','Last Price','$ Change','% Change','Shares','Cost Basis Per Share','Purchase Date',
     'Market Value','Day P&L','Total P&L','P&L %','Prev Close','Open','Volume','Market Cap','P/E','EPS','Beta',
-    'Div/Yield','Notes'];
+    'Div/Yield','Notes','Currency'];
   // Binary floating point makes `572.34 - 578.02` come out as -5.67999999999995,
   // and every derived figure (market value, day P&L, total P&L) multiplies that
   // error up. Writing the raw values meant a spreadsheet showed a column of
@@ -8513,26 +9188,27 @@ function exportCSV() {
   const rows = [cols.map(csvField).join(',')];
   for (const pos of getSortedPortfolio()) {
     const q = quoteData[pos.symbol] || {};
-    const price = q.price; const mktVal = price != null ? price * pos.shares : '';
-    const dayPL = q.change != null ? q.change * pos.shares : '';
-    const totalPL = (price != null && pos.costBasis) ? (price - pos.costBasis) * pos.shares : '';
-    const totalPLPct = (totalPL !== '' && pos.costBasis) ? (totalPL / (Math.abs(pos.shares) * pos.costBasis) * 100) : '';
+    const price = q.price;
+    const fig = positionFigures(pos, q);
+    const orBlank = v => v == null ? '' : v;
+    const mktVal = orBlank(fig.mktValue), dayPL = orBlank(fig.dayPL), totalPL = orBlank(fig.totalPL), totalPLPct = orBlank(fig.totalPLPct);
     // Every field goes through csvField \u2014 symbols are sanitized on entry, but
     // names and notes are free text from data sources and the user.
     rows.push([pos.symbol, quoteName(pos.symbol, q),
       priceNum(price), priceNum(q.change), num(q.changePct),
-      // Cost basis keeps six decimals, not a price's two: it is the user's own
-      // data (often a weighted average), and this file is their backup.
-      pos.shares, num(pos.costBasis, 6), pos.purchaseDate||'',
+      // Cost basis keeps ten significant digits, not a price's rounding: it is
+      // the user's own data (often a weighted average, or a SHIB-sized
+      // 0.00002341 that six decimals cut to 0.000023), and this file is their backup.
+      pos.shares, (pos.costBasis ? String(parseFloat(Number(pos.costBasis).toPrecision(10))) : ''), pos.purchaseDate||'',
       num(mktVal), num(dayPL), num(totalPL),
       num(totalPLPct), priceNum(q.prevClose), priceNum(q.open),
       num(q.volume, 0), num(q.marketCap, 0), num(q.pe), num(q.eps), num(q.beta),
-      fmtDivYield(q.dividend, q.dividendYield).replace('\u2014',''), notes[pos.symbol]||'']
+      fmtDivYield(q.dividend, q.dividendYield).replace('\u2014',''), notes[pos.symbol]||'', q.currency || 'USD']
       .map(csvField).join(','));
   }
   const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
   const a = document.createElement('a');
-  const name = (localStorage.getItem('stonks_active_portfolio') || 'Default').replace(/[^a-zA-Z0-9]/g, '_');
+  const name = (appStorage.getItem('stonks_active_portfolio') || 'Default').replace(/[^a-zA-Z0-9]/g, '_');
   a.href = URL.createObjectURL(blob);
   a.download = 'Portfolio_' + name + '_' + new Date().toISOString().split('T')[0] + '.csv';
   a.click();
@@ -8551,7 +9227,7 @@ function openAlertPopover(symbol, el) {
   _closeAnalystPopover();
   const pop = document.getElementById('alert-popover');
   _alertPopoverSym = symbol;
-  document.getElementById('alert-popover-sym').textContent = symbol;
+  document.getElementById('alert-popover-sym').textContent = displaySymbol(symbol);
   const a = alerts[symbol] || {};
   document.getElementById('alert-above').value = a.above != null ? a.above : '';
   document.getElementById('alert-below').value = a.below != null ? a.below : '';
@@ -8602,7 +9278,7 @@ function openRowMenu(symbol, el, clientX, clientY) {
   _rowMenuSym = symbol;
   _rowMenuAnchor = el;
   const pop = document.getElementById('row-menu');
-  document.getElementById('row-menu-sym').textContent = symbol;
+  document.getElementById('row-menu-sym').textContent = displaySymbol(symbol);
   // Offered only on a row that shorthand turned into a coin or a future while a
   // listed security has the same ticker (see _listedTwin).
   const _twinBtn = document.getElementById('row-menu-stock');
@@ -8623,9 +9299,15 @@ function openRowMenu(symbol, el, clientX, clientY) {
   } else {
     // Position just below the clicked text, clamped inside the viewport. Falls back
     // to a sensible spot if ever called without an anchor element.
-    const rect = el ? el.getBoundingClientRect() : { left: 12, bottom: 80 };
+    const rect = el ? el.getBoundingClientRect() : { left: 12, top: 76, bottom: 80 };
     left = rect.left;
     top = rect.bottom + 4;
+    // A row near the bottom of the screen used to open its menu off the
+    // bottom edge; flip it above the anchor instead (or pin it to the bottom).
+    if (top + h > window.innerHeight - pad) {
+      const above = rect.top - h - 4;
+      top = above >= pad ? above : Math.max(pad, window.innerHeight - h - pad);
+    }
   }
   pop.style.left = Math.max(pad, Math.min(left, window.innerWidth - w - pad)) + 'px';
   pop.style.top = Math.max(pad, top) + 'px';
@@ -8640,10 +9322,11 @@ function _closeRowMenu() {
 // bond ETF, a bank ADR...). Typing or importing it gives the coin or future, and
 // this is the list of rows that get a one-click way back to the security. A
 // ticker that isn't on it can still be entered as TICKER.US.
-const SHORTHAND_ALSO_LISTED = new Set(['BTC', 'ETH', 'XRP', 'LTC', 'SUI', 'LINK', 'NEAR', 'BCH', 'ATOM', 'APT', 'ARB', 'VET', 'TRX', 'GOLD', 'CORN']);
+const SHORTHAND_ALSO_LISTED = new Set(['BTC', 'ETH', 'XRP', 'LTC', 'SUI', 'LINK', 'NEAR', 'BCH', 'ATOM', 'APT', 'ARB', 'VET', 'TRX', 'GOLD', 'CORN',
+  'JPY', 'HKD', 'INR', 'ILS', 'IDR']);
 function _listedTwin(symbol) {
   for (const k of SHORTHAND_ALSO_LISTED) {
-    if ((CRYPTO_MAP[k] || COMMODITY_MAP[k]) === symbol) return portfolio.some(p => p.symbol === k) ? null : k;
+    if ((CRYPTO_MAP[k] || COMMODITY_MAP[k] || (FX_SET.has(k) ? currencySymbol(k) : null)) === symbol) return portfolio.some(p => p.symbol === k) ? null : k;
   }
   return null;
 }
@@ -8785,92 +9468,67 @@ function openAnalystPopover(symbol, el) {
   // Close any other popover first so we don't end up with both visible at once
   _closeAlertPopover();
   const pop = document.getElementById('analyst-popover');
-  document.getElementById('ap-sym').textContent = symbol;
-  // Period is FinnHub-only; format as "Apr 2026" if present
-  const periodEl = document.getElementById('ap-period');
+  document.getElementById('ap-sym').textContent = displaySymbol(symbol);
+  const nm = quoteName(symbol, q);
+  document.getElementById('ap-name').textContent = nm && nm !== symbol ? nm : '';
+  // Period is FinnHub-only; format as "Nov 2026" if present.
+  let period = '';
   if (q.analystPeriod) {
     const d = new Date(q.analystPeriod);
-    periodEl.textContent = isNaN(d.getTime()) ? q.analystPeriod
-      : d.toLocaleString('en-US', { month: 'short', year: 'numeric' });
-  } else {
-    periodEl.textContent = '';
+    period = isNaN(d.getTime()) ? String(q.analystPeriod) : d.toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
   }
-  // Rating label + score
   const sc = _finiteOrNull(q.analystScore);
-  const labelEl = document.getElementById('ap-rating-label');
-  labelEl.textContent = q.analystRating;
-  labelEl.classList.remove('pos','neg','neutral');
-  let lblCls = 'neutral';
-  if (sc != null) {
-    if (sc < 2.5) lblCls = 'pos';
-    else if (sc >= 3.5) lblCls = 'neg';
-  }
-  labelEl.classList.add(lblCls);
-  document.getElementById('ap-score').textContent = sc != null ? sc.toFixed(2) + ' / 5' : '';
-  // Scale marker — clamp to [0,100]% mapping (1=0%, 5=100%)
-  const marker = document.getElementById('ap-scale-marker');
+  const cnt = _countOrNull(q.analystCount);
+  // Badge tone follows the label's own band (1 Strong Buy ... 5 Strong Sell).
+  const band = sc == null ? 3 : sc < 1.5 ? 1 : sc < 2.5 ? 2 : sc < 3.5 ? 3 : sc < 4.5 ? 4 : 5;
+  const names = ['Strong Buy', 'Buy', 'Hold', 'Sell', 'Strong Sell'];
+  let html = '<div class="ap-summary"><span class="ap-badge r' + band + '">' + esc(q.analystRating) + '</span>'
+    + '<span class="ap-score">' + (sc != null ? '<b>' + sc.toFixed(2) + '</b> / 5' : '')
+    + (cnt ? (sc != null ? ' \u00b7 ' : '') + cnt + ' analyst' + (cnt === 1 ? '' : 's') : '') + '</span></div>';
+  // The scale: five zones, pointer at the mean.
   if (sc != null) {
     const pct = Math.max(0, Math.min(100, ((sc - 1) / 4) * 100));
-    marker.style.left = `calc(${pct}% - 1px)`;
-    marker.style.display = 'block';
-  } else {
-    marker.style.display = 'none';
+    html += '<div class="ap-scale" aria-hidden="true">' + [1, 2, 3, 4, 5].map(i => '<i class="z' + i + '"></i>').join('')
+      + '<span class="ap-scale-marker" style="left:' + pct.toFixed(1) + '%"></span></div>'
+      + '<div class="ap-scale-ticks" aria-hidden="true">' + names.map(n => '<span>' + n + '</span>').join('') + '</div>';
   }
-  // Breakdown — FinnHub only. When absent, show analyst count alone.
-  const breakdownSection = document.getElementById('ap-breakdown-section');
-  const bar = document.getElementById('ap-breakdown-bar');
-  const list = document.getElementById('ap-breakdown-list');
+  // Breakdown: one labelled bar per bucket, zeros included (dimmed) so the
+  // shape of the opinion is visible at a glance. Bars share one scale - the
+  // largest bucket fills its track.
   if (q.analystBreakdown) {
-    const _bd = q.analystBreakdown;
-    const bd = {
-      strongBuy: _countOrNull(_bd.strongBuy), buy: _countOrNull(_bd.buy), hold: _countOrNull(_bd.hold),
-      sell: _countOrNull(_bd.sell), strongSell: _countOrNull(_bd.strongSell),
-    };
-    const total = (bd.strongBuy || 0) + (bd.buy || 0) + (bd.hold || 0) + (bd.sell || 0) + (bd.strongSell || 0);
-    const buckets = [
-      { key: 'strongbuy',  label: 'Strong Buy',  count: bd.strongBuy  || 0 },
-      { key: 'buy',        label: 'Buy',         count: bd.buy        || 0 },
-      { key: 'hold',       label: 'Hold',        count: bd.hold       || 0 },
-      { key: 'sell',       label: 'Sell',        count: bd.sell       || 0 },
-      { key: 'strongsell', label: 'Strong Sell', count: bd.strongSell || 0 },
-    ];
-    bar.innerHTML = buckets.map(b => {
-      if (!b.count) return '';
-      const w = total > 0 ? (b.count / total) * 100 : 0;
-      return `<span class="ap-bucket-${b.key}" style="width:${w.toFixed(2)}%" title="${b.label}: ${b.count}"></span>`;
-    }).join('');
-    list.innerHTML = buckets.map(b => {
-      if (!b.count) return '';
-      const pct = total > 0 ? (b.count / total) * 100 : 0;
-      return `<div class="ap-bucket-name">${b.label}</div><div class="ap-bucket-count">${b.count}</div><div class="ap-bucket-pct">${pct.toFixed(0)}%</div>`;
-    }).join('');
-    breakdownSection.style.display = 'block';
-  } else {
-    breakdownSection.style.display = 'none';
+    const b = q.analystBreakdown;
+    const counts = [b.strongBuy, b.buy, b.hold, b.sell, b.strongSell].map(v => _countOrNull(v) || 0);
+    const total = counts.reduce((a, c) => a + c, 0);
+    const max = Math.max(1, ...counts);
+    html += '<div class="ap-section">Breakdown</div><div class="ap-rows">';
+    counts.forEach((c, i) => {
+      const z = c ? '' : ' ap-zero';
+      html += '<span class="ap-row-name' + z + '">' + names[i] + '</span>'
+        + '<span class="ap-row-track' + z + '"><span class="ap-row-fill z' + (i + 1) + '" style="width:' + ((c / max) * 100).toFixed(1) + '%"></span></span>'
+        + '<span class="ap-row-count' + z + '">' + c + '</span>'
+        + '<span class="ap-row-pct' + z + '">' + (total ? Math.round((c / total) * 100) : 0) + '%</span>';
+    });
+    html += '</div>';
   }
-  // Meta line — source attribution + analyst count
-  const meta = document.getElementById('ap-meta');
-  const cnt = _countOrNull(q.analystCount);
-  meta.textContent = `${cnt ? cnt + ' analyst' + (cnt === 1 ? '' : 's') + ' • ' : ''}via FinnHub`;
-  // Position: pin near the clicked element, but clamp to viewport so the
-  // wider analyst popover doesn't run off the right edge of the screen.
+  html += '<div class="ap-meta">FinnHub consensus' + (period ? ' for ' + esc(period) : '')
+    + '. Score is the average rating, 1 = Strong Buy to 5 = Strong Sell. Not investment advice.</div>';
+  document.getElementById('ap-body').innerHTML = html;
+  // Position: below the cell, flipped above when there's no room, clamped into
+  // the viewport. Measured after it is shown, so the height is real.
   const rect = el.getBoundingClientRect();
+  pop.style.visibility = 'hidden';
   pop.style.display = 'block';
-  const pw = 280;
-  const pad = 8;
-  let left = rect.left;
-  if (left + pw > window.innerWidth - pad) left = window.innerWidth - pw - pad;
+  const pw = pop.offsetWidth, ph = pop.offsetHeight, pad = 8;
+  let left = Math.min(rect.left, window.innerWidth - pw - pad);
   if (left < pad) left = pad;
-  pop.style.left = left + 'px';
-  // Place below the cell normally, but flip above if there's no room
   let top = rect.bottom + 4;
-  // Estimate popover height (will measure after first paint, but a rough cap is fine)
-  const estH = breakdownSection.style.display === 'none' ? 130 : 220;
-  if (top + estH > window.innerHeight - pad) {
-    const above = rect.top - estH - 4;
-    if (above >= pad) top = above;
+  if (top + ph > window.innerHeight - pad) {
+    const above = rect.top - ph - 4;
+    top = above >= pad ? above : Math.max(pad, window.innerHeight - ph - pad);
   }
+  pop.style.left = left + 'px';
   pop.style.top = top + 'px';
+  pop.style.visibility = '';
   // Close on outside click, same pattern as alert popover
   setTimeout(() => document.addEventListener('click', _closeAnalystPopover, { once: true }), 0);
 }
@@ -9082,7 +9740,7 @@ const ALLOC_COLORS = [
 ];
 let _lastAllocSig = ''; // signature of the last drawn allocation: skips re-render when nothing changed meaningfully
 let _lastAllocCheap = ''; // cheap pre-check: integer hash of portfolio+prices, used to skip the items-build pass when nothing has moved
-let allocationVisible = localStorage.getItem('stonks_alloc_visible') === '1';
+let allocationVisible = appStorage.getItem('stonks_alloc_visible') === '1';
 let _allocAnimateNext = false; // one-shot: sweep-in animation on the next render (set when the chart is toggled open)
 function toggleAllocationChart() {
   allocationVisible = !allocationVisible;
@@ -9124,9 +9782,9 @@ function _renderMovers(movers) {
     const left = m.dayPL >= 0 ? 50 : 50 - w;
     const cls = m.dayPL >= 0 ? 'pos' : 'neg';
     const label = (m.dayPL >= 0 ? '+' : '−') + '$' + Math.abs(Math.round(m.dayPL)).toLocaleString('en-US');
-    const tip = m.symbol + ' · ' + label + ' today';
+    const tip = displaySymbol(m.symbol) + ' · ' + label + ' today';
     return `<div class="mv-row" data-sym="${escAttr(m.symbol)}" data-tip="${escAttr(tip)}" title="${escAttr(tip)}">`
-      + `<span class="mv-sym">${esc(m.symbol)}</span>`
+      + `<span class="mv-sym">${esc(displaySymbol(m.symbol))}</span>`
       + `<span class="mv-track"><span class="mv-bar ${cls}" style="left:${left.toFixed(2)}%;width:${w.toFixed(2)}%"></span></span>`
       + `<span class="mv-val ${cls}">${label}</span></div>`;
   }).join('');
@@ -9137,18 +9795,24 @@ function _renderMovers(movers) {
 // treats differently (they have separate data sources, refresh cadences, and
 // market hours), plus an advancing/declining count for the day.
 const ALLOC_CLASS_DEFS = [
-  { key: 'stock',     label: 'Stocks',      color: '#4a9eff' },
-  { key: 'crypto',    label: 'Crypto',      color: '#b86fff' },
-  { key: 'commodity', label: 'Commodities', color: '#ffc14a' },
+// Colors and ORDER validated together for colorblind readers (OKLab CVD and
+// normal-vision separation, dark surface, adjacent pairs in this order; checked
+// 2026-11-24). Stocks and crypto were #4a9eff / #b86fff, which a deuteranope
+// can't tell apart (delta E 0.6). Four hues can't all clear the bar pairwise,
+// so the stacked bar also keeps a 2px gap between segments and every segment
+// has a labelled row beneath it.
+  { key: 'stock',     label: 'Stocks',      color: '#3987e5' },
+  { key: 'crypto',    label: 'Crypto',      color: '#d95926' },
+  { key: 'currency',  label: 'Currencies',  color: '#199e70' },
+  { key: 'commodity', label: 'Commodities', color: '#c98500' },
 ];
 function _renderAssetClasses(items, total, advancing, declining, extremes) {
   const el = document.getElementById('alloc-classes');
   if (!el) return;
   if (!total || items.length === 0) { el.innerHTML = ''; return; }
-  const byClass = { stock: 0, crypto: 0, commodity: 0 };
+  const byClass = { stock: 0, crypto: 0, commodity: 0, currency: 0 };
   for (const it of items) {
-    const k = isCryptoSymbol(it.symbol) ? 'crypto'
-            : isCommoditySymbol(it.symbol) ? 'commodity' : 'stock';
+    const k = assetClassOf(it.symbol);
     byClass[k] += it.value;
   }
   const dollar = v => '$' + Math.round(v).toLocaleString('en-US');
@@ -9158,8 +9822,7 @@ function _renderAssetClasses(items, total, advancing, declining, extremes) {
   // positions per class makes the tooltip say something the row doesn't already.
   const countOf = {};
   for (const it of items) {
-    const k = isCryptoSymbol(it.symbol) ? 'crypto'
-            : isCommoditySymbol(it.symbol) ? 'commodity' : 'stock';
+    const k = assetClassOf(it.symbol);
     countOf[k] = (countOf[k] || 0) + 1;
   }
   const tipFor = c => {
@@ -9188,7 +9851,7 @@ function _renderAssetClasses(items, total, advancing, declining, extremes) {
     const cls = e.pct >= 0 ? 'pos' : 'neg';
     const val = (e.pct >= 0 ? '+' : '') + e.pct.toFixed(1) + '%';
     return `<div class="ac-extreme"><span>${label}</span>`
-      + `<span class="ac-ex-sym">${esc(e.symbol)}</span>`
+      + `<span class="ac-ex-sym">${esc(displaySymbol(e.symbol))}</span>`
       + `<span class="${cls}">${val}</span></div>`;
   };
   el.innerHTML = `<div class="ac-bar">${segs}</div>${rows}`
@@ -9198,6 +9861,377 @@ function _renderAssetClasses(items, total, advancing, declining, extremes) {
     + `<div class="ac-stat"><span class="pos">${advancing} position${plural(advancing)} up</span>`
     + `<span class="neg">${declining} down</span></div></div>`;
 }
+
+// ---- Chart panels: hide any of them, reorder by dragging ----
+// Saved per browser as { order: [keys], hidden: [keys] }. Unknown or missing
+// keys are dropped or appended, so adding a panel later can't strand anyone.
+const CHART_PANELS = ['donut', 'movers', 'classes', 'history'];
+const CHART_PANEL_NAMES = { donut: 'Allocation by position', movers: 'Today\u2019s movers', classes: 'Exposure by asset class', history: 'Value over time' };
+function _chartPanelState() {
+  const raw = lsGet('stonks_chart_panels', '{}') || {};
+  const order = (Array.isArray(raw.order) ? raw.order : []).filter(k => CHART_PANELS.includes(k));
+  for (const k of CHART_PANELS) if (!order.includes(k)) order.push(k);
+  const hidden = (Array.isArray(raw.hidden) ? raw.hidden : []).filter(k => CHART_PANELS.includes(k));
+  return { order: [...new Set(order)], hidden: [...new Set(hidden)] };
+}
+function _saveChartPanelState(st) { safeSet('stonks_chart_panels', JSON.stringify(st)); }
+function applyChartPanels() {
+  const wrap = document.getElementById('allocation-wrap');
+  if (!wrap) return;
+  const st = _chartPanelState();
+  const tip = document.getElementById('alloc-tooltip');
+  for (const k of st.order) {
+    const p = wrap.querySelector('.alloc-panel[data-panel="' + k + '"]');
+    if (!p) continue;
+    wrap.insertBefore(p, tip);   // re-append in saved order, ahead of the tooltip
+    p.classList.toggle('ap-hidden', st.hidden.includes(k));
+  }
+  wrap.classList.toggle('ap-all-hidden', st.hidden.length >= CHART_PANELS.length);
+  _syncHiddenChartsBtn();
+}
+// "+ 2 hidden" beside Hide Charts: there only while the charts are open and at
+// least one is hidden.
+function _syncHiddenChartsBtn() {
+  const btn = document.getElementById('alloc-hidden-btn');
+  const toggle = document.getElementById('alloc-toggle');
+  if (!btn) return;
+  const n = _chartPanelState().hidden.length;
+  const on = n > 0 && allocationVisible && !!toggle && toggle.style.display !== 'none';
+  btn.style.display = on ? '' : 'none';
+  btn.textContent = n + ' hidden';
+  btn.setAttribute('aria-label', n + ' hidden chart' + (n === 1 ? '' : 's') + ': choose one to show');
+  btn.title = 'Show a hidden chart';
+  if (!on) _closeHiddenChartsMenu();
+}
+function openHiddenChartsMenu(btn, e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('alloc-hidden-menu');
+  if (menu.style.display === 'block') { _closeHiddenChartsMenu(); return; }
+  const hidden = _chartPanelState().hidden;
+  const items = hidden.map(k => '<button class="row-menu-item" role="menuitem" onclick="_showHiddenChart(\'' + k + '\')">+ '
+    + esc(CHART_PANEL_NAMES[k]) + '</button>');
+  if (hidden.length > 1) items.push('<div class="row-menu-sep"></div><button class="row-menu-item" role="menuitem" onclick="_showHiddenChart(null)">Show all</button>');
+  document.getElementById('alloc-hidden-items').innerHTML = items.join('');
+  _closeRowMenu(); _closeAlertPopover(); _closeAnalystPopover();
+  menu.style.display = 'block';
+  const r = btn.getBoundingClientRect(), pad = 6, w = menu.offsetWidth, h = menu.offsetHeight;
+  let left = Math.min(Math.max(pad, r.right - w), window.innerWidth - w - pad);
+  let top = r.bottom + 4;
+  if (top + h > window.innerHeight - pad) top = Math.max(pad, r.top - h - 4);
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+  btn.setAttribute('aria-expanded', 'true');
+  const first = menu.querySelector('.row-menu-item');
+  if (first) first.focus();
+  setTimeout(() => document.addEventListener('click', _closeHiddenChartsMenu, { once: true }), 0);
+}
+function _closeHiddenChartsMenu() {
+  const menu = document.getElementById('alloc-hidden-menu');
+  if (menu) menu.style.display = 'none';
+  const btn = document.getElementById('alloc-hidden-btn');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+function _showHiddenChart(key) {
+  _closeHiddenChartsMenu();
+  if (key) { setChartPanelHidden(key, false); return; }
+  const st = _chartPanelState();
+  st.hidden = [];
+  _saveChartPanelState(st);
+  applyChartPanels();
+  _lastAllocSig = ''; _lastAllocCheap = '';
+  renderAllocationChart();
+}
+function setChartPanelHidden(key, hide) {
+  const st = _chartPanelState();
+  st.hidden = st.hidden.filter(k => k !== key);
+  if (hide) st.hidden.push(key);
+  _saveChartPanelState(st);
+  applyChartPanels();
+  // A panel coming back may have missed updates while hidden, and the history
+  // chart sizes itself to its width: redraw everything once.
+  _lastAllocSig = ''; _lastAllocCheap = '';
+  renderAllocationChart();
+  const target = hide ? document.getElementById('alloc-hidden-btn')
+                      : document.querySelector('.alloc-panel[data-panel="' + key + '"] .ap-hide');
+  if (target && target.offsetParent) target.focus();
+}
+function moveChartPanel(key, beforeKey) {
+  const st = _chartPanelState();
+  const order = st.order.filter(k => k !== key);
+  const at = beforeKey == null ? order.length : order.indexOf(beforeKey);
+  order.splice(at < 0 ? order.length : at, 0, key);
+  st.order = order;
+  _saveChartPanelState(st);
+  applyChartPanels();
+  _lastAllocSig = ''; _lastAllocCheap = '';
+  renderAllocationChart();
+}
+let _panelDragWired = false;
+function initChartPanelDrag() {
+  if (_panelDragWired) return;
+  const wrap = document.getElementById('allocation-wrap');
+  if (!wrap) return;
+  _panelDragWired = true;
+  let dragKey = null;
+  const clearMarks = () => wrap.querySelectorAll('.ap-drop-before, .ap-drop-after, .ap-dragging')
+    .forEach(p => p.classList.remove('ap-drop-before', 'ap-drop-after', 'ap-dragging'));
+  // Which panel, and which side of it, a point is over. Stacked cards (phone)
+  // split top/bottom; a row of cards splits left/right.
+  const target = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    const p = el && el.closest ? el.closest('.alloc-panel[data-panel]') : null;
+    if (!p || p.dataset.panel === dragKey) return null;
+    const r = p.getBoundingClientRect();
+    const stacked = getComputedStyle(wrap).flexDirection === 'column';
+    const after = stacked ? y > r.top + r.height / 2 : x > r.left + r.width / 2;
+    return { p, after };
+  };
+  const mark = t => {
+    wrap.querySelectorAll('.ap-drop-before, .ap-drop-after').forEach(p => p.classList.remove('ap-drop-before', 'ap-drop-after'));
+    if (t) t.p.classList.add(t.after ? 'ap-drop-after' : 'ap-drop-before');
+  };
+  const drop = t => {
+    if (!t || !dragKey) return;
+    const st = _chartPanelState();
+    const visible = st.order;
+    const i = visible.indexOf(t.p.dataset.panel);
+    const beforeKey = t.after ? (visible.slice(i + 1).find(k => k !== dragKey) || null) : t.p.dataset.panel;
+    moveChartPanel(dragKey, beforeKey);
+  };
+  // Mouse: native drag from the handle.
+  wrap.addEventListener('dragstart', e => {
+    const h = e.target.closest && e.target.closest('.ap-handle');
+    if (!h) return;
+    dragKey = h.dataset.move;
+    h.closest('.alloc-panel').classList.add('ap-dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', dragKey); } catch (_) {}
+  });
+  wrap.addEventListener('dragover', e => { if (!dragKey) return; e.preventDefault(); mark(target(e.clientX, e.clientY)); });
+  wrap.addEventListener('drop', e => { if (!dragKey) return; e.preventDefault(); const t = target(e.clientX, e.clientY); clearMarks(); drop(t); dragKey = null; });
+  wrap.addEventListener('dragend', () => { clearMarks(); dragKey = null; });
+  // Touch and pen: pointer events on the handle (native drag doesn't fire on touch).
+  let ptr = null;
+  wrap.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    const h = e.target.closest && e.target.closest('.ap-handle');
+    if (!h) return;
+    ptr = e.pointerId; dragKey = h.dataset.move;
+    h.closest('.alloc-panel').classList.add('ap-dragging');
+    try { h.setPointerCapture(e.pointerId); } catch (_) {}
+    e.preventDefault();
+  });
+  wrap.addEventListener('pointermove', e => { if (ptr === e.pointerId && dragKey) { e.preventDefault(); mark(target(e.clientX, e.clientY)); } });
+  const end = e => {
+    if (ptr !== e.pointerId) return;
+    const t = e.type === 'pointerup' ? target(e.clientX, e.clientY) : null;
+    clearMarks(); drop(t); dragKey = null; ptr = null;
+  };
+  wrap.addEventListener('pointerup', end);
+  wrap.addEventListener('pointercancel', end);
+  // Keyboard: arrow keys on a focused handle move its panel one place.
+  wrap.addEventListener('keydown', e => {
+    const h = e.target.closest && e.target.closest('.ap-handle');
+    if (!h) return;
+    const dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1 : 0;
+    if (!dir) return;
+    e.preventDefault();
+    const key = h.dataset.move;
+    const order = _chartPanelState().order;
+    const i = order.indexOf(key), j = i + dir;
+    if (j < 0 || j >= order.length) return;
+    moveChartPanel(key, dir < 0 ? order[j] : (order[j + 1] || null));
+    const again = document.querySelector('.ap-handle[data-move="' + key + '"]');
+    if (again) again.focus();
+  });
+}
+
+// ---- Panel 4: Value over time ----
+// One point per day per portfolio: its total market value (and cost), saved in
+// this browser under stonks_value_history. A day's point is overwritten as the
+// day goes on, so it settles at the last value seen that day. It is only
+// written while EVERY position is priced - a partial total would draw a cliff
+// that never happened. Days the app wasn't opened have no point; the line just
+// joins the days it was.
+const VALUE_HISTORY_KEY = 'stonks_value_history';
+const VALUE_HISTORY_MAX_DAYS = 1830;          // about five years per portfolio
+const VALUE_HISTORY_WRITE_MS = 5 * 60 * 1000;
+let _valueHistory = null;                       // { portfolioName: { 'YYYY-MM-DD': [value, cost] } }
+let _valueHistoryWrittenAt = 0;
+function _loadValueHistory() {
+  if (!_valueHistory) {
+    const raw = lsGet(VALUE_HISTORY_KEY, '{}');
+    _valueHistory = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  }
+  return _valueHistory;
+}
+function _saveValueHistory() {
+  _valueHistoryWrittenAt = Date.now();
+  safeSet(VALUE_HISTORY_KEY, JSON.stringify(_valueHistory || {}));
+}
+function recordValueHistory(value, cost) {
+  if (!isFinite(value) || portfolio.length === 0) return;
+  const all = _loadValueHistory();
+  if (!Object.prototype.hasOwnProperty.call(all, portfolioName)) all[portfolioName] = {};
+  const days = all[portfolioName];
+  const today = _etNow().toISOString().slice(0, 10);
+  const prev = days[today];
+  const v = Math.round(value * 100) / 100, c = Math.round((cost || 0) * 100) / 100;
+  if (prev && prev[0] === v && prev[1] === c) return;
+  days[today] = [v, c];
+  const keys = Object.keys(days);
+  if (keys.length > VALUE_HISTORY_MAX_DAYS) for (const k of keys.sort().slice(0, keys.length - VALUE_HISTORY_MAX_DAYS)) delete days[k];
+  // Every change lands in memory; storage is written for a new day, or at most
+  // every few minutes (and on the way out), since live ticks move this constantly.
+  if (!prev || Date.now() - _valueHistoryWrittenAt >= VALUE_HISTORY_WRITE_MS) _saveValueHistory();
+}
+window.addEventListener('pagehide', () => { if (_valueHistory) _saveValueHistory(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && _valueHistory) _saveValueHistory(); });
+// Rename / delete keep the history with its portfolio.
+function _renameValueHistory(from, to) {
+  const all = _loadValueHistory();
+  if (Object.prototype.hasOwnProperty.call(all, from)) { all[to] = all[from]; delete all[from]; _saveValueHistory(); }
+}
+function _deleteValueHistory(name) {
+  const all = _loadValueHistory();
+  if (Object.prototype.hasOwnProperty.call(all, name)) { delete all[name]; _saveValueHistory(); }
+}
+// Short dollar labels for the value axis. `extra` adds decimals: the axis asks
+// for more until its labels differ, so a narrow range ($5.12-$5.18, or
+// $1,000-$1,100) never reads "$5 $5 $5".
+function _compactDollars(v, extra = 0) {
+  const a = Math.abs(v), sign = v < 0 ? '-' : '';
+  const unit = (n, d, suf) => sign + '$' + n.toFixed(d) + suf;
+  if (a >= 1e9) return unit(a / 1e9, (a >= 1e10 ? 0 : 1) + extra, 'B');
+  if (a >= 1e6) return unit(a / 1e6, (a >= 1e7 ? 0 : 1) + extra, 'M');
+  if (a >= 1e4) return unit(a / 1e3, extra, 'K');
+  if (a >= 1e3) return unit(a / 1e3, 1 + extra, 'K');
+  return unit(a, extra, '');
+}
+function _axisLabels(ticks) {
+  for (let extra = 0; extra < 4; extra++) {
+    const l = ticks.map(t => _compactDollars(t, extra));
+    if (new Set(l).size === l.length) return l;
+  }
+  return ticks.map(t => fmtDollar(t));
+}
+let _vhPoints = [];                             // what's drawn, for the hover layer
+let _vhGeom = null;
+function _renderValueHistory(liveTotal, complete) {
+  const el = document.getElementById('alloc-history');
+  const stat = document.getElementById('alloc-history-stat');
+  if (!el) return;
+  const days = _loadValueHistory()[portfolioName] || {};
+  // Anything malformed in storage (hand-edited, or from a future version) is
+  // skipped rather than allowed to break the chart.
+  const pts = Object.keys(days).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && Array.isArray(days[d]) && isFinite(days[d][0]))
+    .sort().map(d => ({ d, v: Number(days[d][0]) }));
+  // Today's point tracks the live total, so the line's end matches the summary.
+  const today = _etNow().toISOString().slice(0, 10);
+  if (complete && isFinite(liveTotal)) {
+    if (pts.length && pts[pts.length - 1].d === today) pts[pts.length - 1].v = liveTotal;
+    else pts.push({ d: today, v: liveTotal });
+  }
+  _vhPoints = pts;
+  // Years appear on every date label once the history spans more than one.
+  const fmtDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: pts.length && pts[0].d.slice(0, 4) !== pts[pts.length - 1].d.slice(0, 4) ? '2-digit' : undefined, timeZone: 'UTC' });
+  el.classList.toggle('vh-empty', pts.length < 2);
+  if (pts.length < 2) {
+    _vhGeom = null;
+    el.innerHTML = '<div class="alloc-empty">History builds as you use the app: one point a day, the portfolio’s value, '
+      + 'saved only in this browser. ' + (pts.length ? 'First point: ' + esc(fmtDay(pts[0].d)) + ', ' + esc(fmtDollar(pts[0].v)) + '.' : 'The first point is saved once every position has a price.') + '</div>';
+    if (stat) stat.textContent = '';
+    el.setAttribute('aria-label', 'Portfolio value history: not enough days recorded yet');
+    return;
+  }
+  const W = Math.max(240, el.clientWidth || 600), H = 150;
+  const padL = 50, padR = 10, padT = 10, padB = 20;
+  let lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v));
+  if (hi === lo) { hi += Math.max(1, Math.abs(hi) * 0.01); lo -= Math.max(1, Math.abs(lo) * 0.01); }
+  const span = hi - lo; hi += span * 0.08; lo -= span * 0.08;
+  // Time on x, so a gap of unopened days reads as a gap in time.
+  const t0 = Date.parse(pts[0].d), t1 = Date.parse(pts[pts.length - 1].d);
+  const x = d => padL + (W - padL - padR) * ((Date.parse(d) - t0) / Math.max(1, t1 - t0));
+  const y = v => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
+  _vhGeom = { x, y, padL, padR, W, H };
+  const ticks = [lo + (hi - lo) * 0.1, (lo + hi) / 2, hi - (hi - lo) * 0.1];
+  const axisLabels = _axisLabels(ticks);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">`;
+  for (const t of ticks) {
+    svg += `<line class="vh-grid" x1="${padL}" x2="${W - padR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/>`
+      + `<text class="vh-axis" x="${padL - 6}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end">${esc(axisLabels[ticks.indexOf(t)])}</text>`;
+  }
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + x(p.d).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ');
+  const base = (H - padB).toFixed(1);
+  svg += `<path class="vh-area" d="${line} L${x(pts[pts.length - 1].d).toFixed(1)} ${base} L${x(pts[0].d).toFixed(1)} ${base} Z"/>`;
+  svg += `<path class="vh-line" d="${line}"/>`;
+  // Dates: first, last and (with room) the middle of the range.
+  const labels = [[pts[0].d, 'start'], [pts[pts.length - 1].d, 'end']];
+  if (W > 420 && pts.length > 2) labels.push([pts[Math.floor(pts.length / 2)].d, 'middle']);
+  for (const [d, anchor] of labels) svg += `<text class="vh-axis" x="${x(d).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}">${esc(fmtDay(d))}</text>`;
+  const last = pts[pts.length - 1];
+  svg += `<circle class="vh-dot" cx="${x(last.d).toFixed(1)}" cy="${y(last.v).toFixed(1)}" r="4"/>`;
+  svg += `<line class="vh-cross" id="vh-cross" x1="0" x2="0" y1="${padT}" y2="${H - padB}" style="display:none"/>`
+    + `<circle class="vh-dot" id="vh-hover" r="4" style="display:none"/>`;
+  el.innerHTML = svg + '</svg>';
+  const first = pts[0];
+  const chg = last.v - first.v, pct = first.v ? (chg / Math.abs(first.v)) * 100 : null;
+  if (stat) {
+    stat.innerHTML = `Since ${esc(fmtDay(first.d))}: <span class="${cc(chg)}">${chg >= 0 ? '+' : '−'}${esc(fmtDollar(Math.abs(chg)))}${pct != null ? ' (' + esc(fmtPct(pct)) + ')' : ''}</span>`;
+  }
+  el.setAttribute('aria-label', 'Portfolio market value over ' + pts.length + ' recorded days, from '
+    + fmtDollar(first.v) + ' on ' + fmtDay(first.d) + ' to ' + fmtDollar(last.v) + ' on ' + fmtDay(last.d));
+  _wireValueHistoryHover();
+}
+let _vhWired = false;
+function _wireValueHistoryHover() {
+  if (_vhWired) return;
+  const el = document.getElementById('alloc-history');
+  const wrap = document.getElementById('allocation-wrap');
+  const tip = document.getElementById('alloc-tooltip');
+  if (!el || !wrap || !tip) return;
+  _vhWired = true;
+  const hide = () => {
+    const c = document.getElementById('vh-cross'), h = document.getElementById('vh-hover');
+    if (c) c.style.display = 'none';
+    if (h) h.style.display = 'none';
+    tip.style.display = 'none';
+  };
+  // Nearest recorded day to the pointer; crosshair, dot and tooltip on it.
+  const show = e => {
+    if (!_vhGeom || _vhPoints.length < 2) return;
+    const svg = el.querySelector('svg');
+    if (!svg) return;
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) * (_vhGeom.W / r.width);
+    let best = 0, bd = Infinity;
+    _vhPoints.forEach((p, i) => { const dx = Math.abs(_vhGeom.x(p.d) - px); if (dx < bd) { bd = dx; best = i; } });
+    const p = _vhPoints[best], prev = _vhPoints[best - 1];
+    const cx = _vhGeom.x(p.d), cy = _vhGeom.y(p.v);
+    const c = document.getElementById('vh-cross'), h = document.getElementById('vh-hover');
+    if (c) { c.setAttribute('x1', cx); c.setAttribute('x2', cx); c.style.display = ''; }
+    if (h) { h.setAttribute('cx', cx); h.setAttribute('cy', cy); h.style.display = ''; }
+    const day = new Date(p.d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    let text = day + ' · ' + fmtDollar(p.v);
+    if (prev) { const d = p.v - prev.v; text += ' · ' + (d >= 0 ? '+' : '−') + fmtDollar(Math.abs(d)) + ' vs ' + new Date(prev.d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); }
+    tip.textContent = text;
+    tip.style.display = 'block';
+    const wr = wrap.getBoundingClientRect();
+    const sx = r.left - wr.left + cx * (r.width / _vhGeom.W);
+    let left = sx - tip.offsetWidth / 2;
+    left = Math.max(4, Math.min(wr.width - tip.offsetWidth - 4, left));
+    tip.style.left = left + 'px';
+    tip.style.top = (r.top - wr.top - 30) + 'px';
+  };
+  el.addEventListener('pointermove', show);
+  el.addEventListener('pointerdown', show);
+  el.addEventListener('pointerleave', hide);
+}
+let _vhResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(_vhResizeTimer);
+  _vhResizeTimer = setTimeout(() => { if (allocationVisible) { _lastAllocSig = ''; _lastAllocCheap = ''; renderAllocationChart(); } }, 200);
+});
 
 function renderAllocationChart() {
   const wrap = document.getElementById('allocation-wrap');
@@ -9219,6 +10253,7 @@ function renderAllocationChart() {
     _lastAllocCheap = '';
     // Still show/hide toggle based on whether data exists
     if (toggleBtn) toggleBtn.style.display = (portfolio.length > 0 && portfolio.some(p => { const q = quoteData[p.symbol]; return q && q.price != null; })) ? '' : 'none';
+    _syncHiddenChartsBtn();
     return;
   }
 
@@ -9233,7 +10268,7 @@ function renderAllocationChart() {
     for (const pos of portfolio) {
       const q = quoteData[pos.symbol];
       if (q && q.price != null) {
-        const scaled = ((q.price * pos.shares * 1000) | 0) ^ (pos.symbol.charCodeAt(0) << 16);
+        const scaled = ((q.price * pos.shares * (usdPerUnit(q) || 0) * 1000) | 0) ^ (pos.symbol.charCodeAt(0) << 16);
         _ch = ((_ch * 33) ^ scaled) | 0;
         _cn++;
       }
@@ -9247,25 +10282,27 @@ function renderAllocationChart() {
   // Day P&L is accumulated alongside for the donut's center stat.
   const items = [];
   const movers = [];              // per-position day P&L, for the movers panel
-  let total = 0, dayPL = 0, hasPL = false;
+  let total = 0, signedTotal = 0, dayPL = 0, hasPL = false;
   let advancing = 0, declining = 0;
   let best = null, worst = null;  // by total P&L %, for the asset-class footer
   for (const pos of portfolio) {
     const q = quoteData[pos.symbol];
-    if (q && q.price != null) {
-      const val = Math.abs(q.price * pos.shares);
+    const fig = q ? positionFigures(pos, q) : null;
+    if (fig && fig.mktValue != null) {
+      const val = Math.abs(fig.mktValue);
       items.push({ symbol: pos.symbol, value: val });
       total += val;
-      if (q.change != null) {
-        const d = q.change * pos.shares;
+      signedTotal += fig.mktValue;
+      if (fig.dayPL != null) {
+        const d = fig.dayPL;
         dayPL += d; hasPL = true;
         movers.push({ symbol: pos.symbol, dayPL: d });
         if (d > 0) advancing++; else if (d < 0) declining++;
       }
       // Same formula the table's P&L % column uses, so shorts get the correct
       // sign (a short is up when price falls) instead of an inverted one.
-      if (pos.costBasis) {
-        const pct = (((q.price - pos.costBasis) * pos.shares) / (Math.abs(pos.shares) * pos.costBasis)) * 100;
+      if (fig.totalPLPct != null) {
+        const pct = fig.totalPLPct;
         if (isFinite(pct)) {
           if (!best || pct > best.pct) best = { symbol: pos.symbol, pct };
           if (!worst || pct < worst.pct) worst = { symbol: pos.symbol, pct };
@@ -9283,6 +10320,7 @@ function renderAllocationChart() {
     toggleBtn.style.display = possible ? '' : 'none';
     toggleBtn.textContent = 'Hide Charts';
   }
+  _syncHiddenChartsBtn();
 
   if (!possible) {
     if (slide) slide.classList.remove('show');
@@ -9311,7 +10349,8 @@ function renderAllocationChart() {
     // Best/worst are driven by total P&L %, which can change ranking without
     // moving any value percentage past the 0.1% rounding above.
     + '|E' + (extremes.best ? extremes.best.symbol + extremes.best.pct.toFixed(1) : '')
-    + '/' + (extremes.worst ? extremes.worst.symbol + extremes.worst.pct.toFixed(1) : '');
+    + '/' + (extremes.worst ? extremes.worst.symbol + extremes.worst.pct.toFixed(1) : '')
+    + '|H' + portfolioName + ':' + Object.keys(_loadValueHistory()[portfolioName] || {}).length;
   if (sig === _lastAllocSig) return;
   _lastAllocSig = sig;
 
@@ -9350,7 +10389,7 @@ function renderAllocationChart() {
     const arc = pct * CIRC;
     const color = it.other ? '#5f5e5a' : ALLOC_COLORS[i % ALLOC_COLORS.length];
     const dash = Math.max(arc - GAP, 0.6).toFixed(2);
-    const label = it.other ? it.label : (isCommoditySymbol(it.symbol) ? commodityName(it.symbol) : it.symbol);
+    const label = it.other ? it.label : (isCommoditySymbol(it.symbol) ? commodityName(it.symbol) : (currencyCodeOf(it.symbol) || it.symbol));
     const tip = (it.other ? it.syms : label) + ' · ' + dollar(it.value) + ' · ' + (pct * 100).toFixed(1) + '%';
     const data = `data-i="${i}" data-sym="${escAttr(it.symbol)}" data-tip="${escAttr(tip)}"`;
     segs += `<circle class="alloc-seg" ${data} cx="${c}" cy="${c}" r="${R}" fill="none" stroke="${color}" stroke-width="${W}" stroke-dasharray="${dash} ${CIRC.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"><title>${esc(tip)}</title></circle>`;
@@ -9391,6 +10430,7 @@ function renderAllocationChart() {
   // out of sync with the donut or re-render independently on a WS tick.
   _renderMovers(movers);
   _renderAssetClasses(items, total, advancing, declining, extremes);
+  _renderValueHistory(signedTotal, items.length === portfolio.length);
   _initAllocInteractions();
 }
 
@@ -9478,8 +10518,7 @@ function _initAllocInteractions() {
     // symbol, so all three panels are clickable rather than only two.
     if (t.dataset.cls) {
       const cls = t.dataset.cls;
-      const match = portfolio.filter(p => (isCryptoSymbol(p.symbol) ? 'crypto'
-        : isCommoditySymbol(p.symbol) ? 'commodity' : 'stock') === cls);
+      const match = portfolio.filter(p => assetClassOf(p.symbol) === cls);
       let first = null;
       for (const p of match) {
         const el = locate(p.symbol);
@@ -9515,7 +10554,7 @@ function _initAllocInteractions() {
 }
 
 // ==================== MULTIPLE PORTFOLIOS ====================
-let portfolioName = localStorage.getItem('stonks_active_portfolio') || 'Default';
+let portfolioName = appStorage.getItem('stonks_active_portfolio') || 'Default';
 
 // Re-apply the symbol whitelist to state loaded from storage. Every OTHER
 // ingestion path already does this (manual add, CSV import, shared URL); the
@@ -9702,6 +10741,7 @@ function renamePortfolioPrompt() {
   if (Object.prototype.hasOwnProperty.call(all, newName.trim())) { alert('Portfolio "' + newName.trim() + '" already exists.'); return; }
   all[newName.trim()] = all[portfolioName];
   delete all[portfolioName];
+  _renameValueHistory(portfolioName, newName.trim());
   portfolioName = newName.trim();
   safeSet('stonks_portfolios', JSON.stringify(all));
   safeSet('stonks_active_portfolio', portfolioName);
@@ -9726,6 +10766,7 @@ function deletePortfolioPrompt() {
   // re-created by a timer that fires after the delete.
   flushPendingSaves();
   delete all[portfolioName];
+  _deleteValueHistory(portfolioName);
   safeSet('stonks_portfolios', JSON.stringify(all));
   portfolioName = Object.keys(all)[0];
   safeSet('stonks_active_portfolio', portfolioName);
@@ -9951,13 +10992,13 @@ function loadFromURL() {
 function updateSummary() {
   let totalMktVal = 0, totalDayPL = 0, totalTotalPL = 0, totalCostBasis = 0;
   for (const pos of portfolio) {
-    const q = quoteData[pos.symbol] || {};
-    if (q.price != null) {
-      totalMktVal += q.price * pos.shares;
-      totalDayPL += (q.change || 0) * pos.shares;
-      if (pos.costBasis) {
-        totalTotalPL += (q.price - pos.costBasis) * pos.shares;
-        totalCostBasis += pos.costBasis * Math.abs(pos.shares);
+    const fig = positionFigures(pos, quoteData[pos.symbol]);
+    if (fig.mktValue != null) {
+      totalMktVal += fig.mktValue;
+      totalDayPL += fig.dayPL || 0;
+      if (fig.totalPL != null && fig.costTotal != null) {
+        totalTotalPL += fig.totalPL;
+        totalCostBasis += fig.costTotal;
       }
     }
   }
@@ -9974,6 +11015,10 @@ function updateSummary() {
   pctEl.textContent = fmtPct(totalPLPct);
   pctEl.className = 'summary-value ' + cc(totalPLPct);
   document.getElementById('total-positions').textContent = portfolio.length;
+  // One point a day for the value history - only when every row is priced.
+  if (portfolio.length > 0 && portfolio.every(p => positionFigures(p, quoteData[p.symbol]).mktValue != null)) {
+    recordValueHistory(totalMktVal, totalCostBasis);
+  }
   renderAllocationChart();
   checkAllAlerts();
 }
@@ -9982,7 +11027,45 @@ function setStatus(text, type = '') {
   const el = document.getElementById('status-text');
   el.textContent = text;
   el.className = type;
+  // An error here is usually the proxy; say what is known about it on hover.
+  if (type === 'error') { el.dataset.why = _proxyStatusText(); el.classList.add('why'); el.tabIndex = 0; }
+  else { delete el.dataset.why; el.removeAttribute('tabindex'); }
 }
+
+// ---- The explanation tooltip ----
+// One floating element for every .why: hover or keyboard focus on desktop, a tap
+// on touch screens (where there is no hover, and a tap would otherwise expand the
+// card underneath). It is captured before the card's own click handler sees it.
+(function initWhyTips() {
+  const tip = document.getElementById('why-tip');
+  if (!tip) return;
+  let current = null;
+  const place = el => {
+    tip.textContent = el.dataset.why || '';
+    tip.style.display = 'block';
+    const r = el.getBoundingClientRect(), pad = 8;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let left = Math.min(Math.max(pad, r.left + r.width / 2 - w / 2), window.innerWidth - w - pad);
+    let top = r.bottom + 6;
+    if (top + h > window.innerHeight - pad) top = Math.max(pad, r.top - h - 6);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+    current = el;
+  };
+  const hide = () => { tip.style.display = 'none'; current = null; };
+  const whyOf = t => t && t.closest ? t.closest('[data-why]') : null;
+  document.addEventListener('mouseover', e => { const el = whyOf(e.target); if (el) place(el); });
+  document.addEventListener('mouseout', e => { const el = whyOf(e.target); if (el && !el.contains(e.relatedTarget)) hide(); });
+  document.addEventListener('focusin', e => { const el = whyOf(e.target); if (el) place(el); });
+  document.addEventListener('focusout', e => { if (whyOf(e.target)) hide(); });
+  document.addEventListener('click', e => {
+    const el = whyOf(e.target);
+    if (!el) { if (current) hide(); return; }
+    e.stopPropagation();           // don't also expand the mobile card / open a menu
+    if (current === el && tip.style.display === 'block') hide(); else place(el);
+  }, true);
+  window.addEventListener('scroll', () => { if (current) hide(); }, { passive: true });
+})();
 
 function updateWsIndicator() {
   const el = document.getElementById('ws-indicator');
@@ -10092,9 +11175,9 @@ function _applyStreamTrades(latest, source) {
     // Don't accumulate volume — REST provides accurate cumulative day volume
 
     // Re-estimate bid/ask from new price
-    const spread = price > 100 ? 0.02 : price > 10 ? 0.01 : 0.005;
-    if (q.bidEstimated) q.bid = +(price - spread).toFixed(4);
-    if (q.askEstimated) q.ask = +(price + spread).toFixed(4);
+    const spread = _estSpread(price);
+    if (q.bidEstimated) q.bid = +(price - spread).toPrecision(6);
+    if (q.askEstimated) q.ask = +(price + spread).toPrecision(6);
 
     // A streamed trade is by definition live, so it supersedes any delay
     // an earlier delayed_sip fill recorded on this row. 0 asserts
@@ -10255,7 +11338,7 @@ function connectFinnhubWebSocket() {
 // message form, sent right after the server's "connected" greeting. The keys go
 // only to stream.data.alpaca.markets, exactly like the REST calls.
 function isAlpacaStreamEnabled() {
-  return localStorage.getItem('stonks_alpaca_stream') !== '0';
+  return appStorage.getItem('stonks_alpaca_stream') !== '0';
 }
 function _alpacaStreamUsable() {
   const { keyId, secret } = getAlpacaKeys();
@@ -10483,7 +11566,7 @@ function _rankedStreamSymbols() {
   };
   return portfolio
     .map(p => p.symbol)
-    .filter(s => !isCryptoSymbol(s) && !isCommoditySymbol(s))
+    .filter(s => !isNonStock(s))
     // Symbol as the tiebreak so equal-sized rows (notably a cold load where
     // every size is 0) order deterministically instead of drifting between
     // renders and churning subscriptions for no reason.
@@ -11155,6 +12238,11 @@ async function refreshAlwaysOnOnly() {
     }
   }
 
+  if (symbols.some(isCurrencySymbol)) {
+    const fx = await fetchFxQuotes(symbols).catch(() => null);
+    if (fx && _applyFxQuotes(fx)) updated = true;
+  }
+
   // Commodities: real-time token overlay only (gold via PAXG/XAUT). Same
   // reasoning as refreshCommoditiesOnly — the non-tokenized futures are delayed
   // at the exchange, so re-pulling them on every off-hours tick returns the same
@@ -11271,7 +12359,7 @@ function setupAutoRefresh() {
         // commodity ticks so BTC/ETH and gold/oil stay live on the user's
         // interval via fast direct-CORS sources that don't touch the proxy fleet.
         const stockCount = portfolio.reduce((n, p) =>
-          n + ((!isCryptoSymbol(p.symbol) && !isCommoditySymbol(p.symbol)) ? 1 : 0), 0);
+          n + ((!isNonStock(p.symbol)) ? 1 : 0), 0);
         const heavyFloor = Math.max(userInterval, Math.ceil(stockCount / 15) * 1000);
         if (!refreshInProgress && Date.now() - _lastHeavyStart >= heavyFloor) {
           _lastHeavyStart = Date.now();
@@ -11283,10 +12371,14 @@ function setupAutoRefresh() {
           if (portfolio.some(p => isCommoditySymbol(p.symbol))) {
             refreshCommoditiesOnly().catch(e => dbg('commodities-only refresh failed:', e.message));
           }
+          if (portfolio.some(p => isCurrencySymbol(p.symbol))) {
+            refreshCurrenciesOnly().catch(e => dbg('currencies-only refresh failed:', e && e.message));
+          }
+          refreshTokenStocksOnly().catch(e => dbg('token-stocks refresh failed:', e && e.message));
         }
       } else {
         // Off-hours (weeknight or weekend)
-        const hasAlwaysOn = portfolio.some(p => isCryptoSymbol(p.symbol) || isCommoditySymbol(p.symbol));
+        const hasAlwaysOn = portfolio.some(p => isNonStock(p.symbol));
         if (phase === 'after') {
           // Full refresh (all sources including stocks) throttled to once per 60s for after-hours data
           const now = Date.now();
@@ -11312,7 +12404,7 @@ function setupAutoRefresh() {
           // Yahoo throttle, re-asking only the proxy-bound futures.
           if (!offHoursLastFullRefresh) offHoursLastFullRefresh = now;
           const unfinished = portfolio.some(p => {
-            if (isCryptoSymbol(p.symbol)) return false;
+            if (isCryptoSymbol(p.symbol) || isCurrencySymbol(p.symbol)) return false;
             const q = quoteData[p.symbol];
             if (!q || q.price == null) return !isCommoditySymbol(p.symbol);
             return q.prevClose == null || (!isCommoditySymbol(p.symbol) && (!q.name || q.name === p.symbol));
@@ -11401,7 +12493,7 @@ function countVisit(host = location.hostname) {
     if (navigator.webdriver) return null;
     // GoatCounter's own opt-out convention, so the author's visits don't count:
     // localStorage.setItem('skipgc', 't') in this browser.
-    try { if (localStorage.getItem('skipgc') === 't') return null; } catch (_) {}
+    try { if (appStorage.getItem('skipgc') === 't') return null; } catch (_) {}
     let ref = '';
     try {
       const r = new URL(document.referrer);
@@ -11428,12 +12520,12 @@ function countVisit(host = location.hostname) {
 // Restore saved auto-refresh settings
 // Only restore an interval the <select> actually offers — assigning an unknown
 // value silently blanks the select (see setupAutoRefresh's parse guard).
-const savedInterval = localStorage.getItem('stonks_refresh_interval');
+const savedInterval = appStorage.getItem('stonks_refresh_interval');
 if (savedInterval) {
   const _intervalSel = document.getElementById('refresh-interval');
   if ([..._intervalSel.options].some(o => o.value === savedInterval)) _intervalSel.value = savedInterval;
 }
-const savedAutoRefresh = localStorage.getItem('stonks_auto_refresh');
+const savedAutoRefresh = appStorage.getItem('stonks_auto_refresh');
 if (savedAutoRefresh !== null) document.getElementById('auto-refresh').checked = savedAutoRefresh === '1';
 syncAutoRefreshToggle(); // programmatic .checked changes don't fire 'change'
 
@@ -11503,7 +12595,7 @@ function dismissStorageNotice() {
 // then the user has just lived through the thing it warns about.
 function maybeShowStorageNotice() {
   if (!_isWebKitStorageCapped()) return;
-  if (localStorage.getItem('stonks_storage_notice_seen') === '1') return;
+  if (appStorage.getItem('stonks_storage_notice_seen') === '1') return;
   if (!portfolio || portfolio.length === 0) return;
   const el = document.getElementById('storage-notice');
   if (el) el.classList.add('show');
@@ -11516,7 +12608,7 @@ function showWelcomeBanner(force) {
     return;
   }
   const hasKeys = !!(getApiKey() || getAlpacaKeys().keyId || getFmpKey());
-  const dismissed = localStorage.getItem('stonks_welcome_dismissed');
+  const dismissed = appStorage.getItem('stonks_welcome_dismissed');
   if (!dismissed && !hasKeys && portfolio.length === 0) _openWelcome();
   else _syncWelcomeBtn();
 }
@@ -11613,12 +12705,25 @@ restoreSort(); // re-apply the sort column + direction saved last session
 buildHeader();
 renderTable();
 updateSummary();
+applyChartPanels();  // the saved chart order and hidden charts
+initChartPanelDrag();
 wireHScrollProxy();   // attach the sticky horizontal scrollbar's scroll sync
 syncHScrollProxy();
 initDragReorder();
 initRowContextMenu();  // right-click on Symbol / Name cells
 showWelcomeBanner();
 maybeShowStorageNotice();  // Safari-only: 7-day storage cap (no-op elsewhere)
+// Storage refused (see appStorage): say so where the Safari notice goes.
+if (appStorage.__memoryOnly) {
+  const sn = document.getElementById('storage-notice');
+  if (sn) {
+    const body = sn.querySelector('.sn-body');
+    if (body) body.innerHTML = '<strong>This browser is blocking site storage.</strong> The tracker works, but nothing you add '
+      + 'is saved: positions, keys and settings are gone when this tab closes. Allow cookies and site data for this site to keep them, '
+      + 'or use <strong>Export</strong> before you leave.';
+    sn.classList.add('show');
+  }
+}
 initAlpacaStreamSetting();
 // Streams connect immediately rather than after the first full refresh. Waiting
 // bought nothing — a trade for a row with no quote yet is skipped harmlessly —
@@ -11632,7 +12737,7 @@ if (portfolio.length > 0) refreshAll().catch(e => console.warn('refreshAll faile
 // Warm sample-data quotes in the background for first-time users (empty portfolio,
 // welcome guide not yet dismissed) so the Load Sample Data button paints instantly
 // instead of cycling through "loading...". Best-effort; the click works regardless.
-if (portfolio.length === 0 && !localStorage.getItem('stonks_welcome_dismissed')) {
+if (portfolio.length === 0 && !appStorage.getItem('stonks_welcome_dismissed')) {
   try { prefetchSampleData(); } catch (_) {}
 }
 setupAutoRefresh();
