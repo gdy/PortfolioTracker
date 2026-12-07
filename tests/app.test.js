@@ -404,6 +404,44 @@ test('currency positions can be short (owing yen)', () => {
   near(f.mktValue, -6400, 1e-6);
   near(f.totalPL, 100, 1e-6, 'yen fell from 0.0065 to 0.0064: a short gains $100');
 });
+// Run fn as if the clock read `iso` (UTC). The app reads the time through Date.
+function at(iso, fn) {
+  const Real = Date, fixed = Real.parse(iso);
+  globalThis.Date = class extends Real {
+    constructor(...a) { if (a.length) super(...a); else super(fixed); }
+    static now() { return fixed; }
+  };
+  try { return fn(); } finally { globalThis.Date = Real; }
+}
+test('23/5: the trade date rolls at 8 pm ET, not at the 9:30 open', () => {
+  eq(_xstockSessionOf(Date.parse('2026-12-08T00:59:00Z')), '2026-12-07', 'Mon 7:59 pm ET is still Monday');
+  eq(_xstockSessionOf(Date.parse('2026-12-08T01:00:00Z')), '2026-12-08', 'Mon 8:00 pm ET is Tuesday\'s trade date');
+  eq(_xstockSessionOf(Date.parse('2026-12-08T13:00:00Z')), '2026-12-08', 'Tue 8 am pre-market is Tuesday');
+  eq(_xstockSessionOf(Date.parse('2026-12-12T02:00:00Z')), '2026-12-12', 'Fri 9 pm ET belongs to Saturday (no session)');
+});
+test('23/5: market phase opens Sunday 9 pm, holiday evenings trade, Friday ends 8 pm', () => {
+  const ph = iso => at(iso, () => getMarketPhase());
+  eq(ph('2026-12-07T01:30:00Z'), 'closed', 'Sun 8:30 pm ET: not yet');
+  eq(ph('2026-12-07T02:30:00Z'), 'after', 'Sun 9:30 pm ET: overnight session');
+  eq(ph('2026-12-07T15:00:00Z'), 'active', 'Mon 10 am');
+  eq(ph('2026-12-08T07:00:00Z'), 'after', 'Tue 2 am overnight');
+  eq(ph('2026-12-12T01:30:00Z'), 'closed', 'Fri 8:30 pm ET: the week is over');
+  eq(ph('2026-11-26T20:00:00Z'), 'closed', 'Thanksgiving afternoon');
+  eq(ph('2026-11-27T02:30:00Z'), 'after', 'Thanksgiving 9:30 pm ET: Friday\'s overnight session');
+  eq(ph('2026-12-12T17:00:00Z'), 'closed', 'Saturday');
+});
+test('23/5: a token row is measured from the close just made, overnight and pre-market', () => {
+  // Yahoo outside the session: regularMarketPrice = Monday's close, previousClose = Friday's.
+  const afterMon = { _officialClose: 351.91, _officialCloseDay: '2026-12-07', prevClose: 348.5 };
+  eq(at('2026-12-07T23:00:00Z', () => _tokenAnchorClose(afterMon)), 348.5, 'Mon 6 pm (post-market): still Friday\'s close');
+  eq(at('2026-12-08T03:00:00Z', () => _tokenAnchorClose(afterMon)), 351.91, 'Mon 10 pm (overnight): Monday\'s close');
+  eq(at('2026-12-08T13:00:00Z', () => _tokenAnchorClose(afterMon)), 351.91, 'Tue 8 am (pre-market): Monday\'s close');
+  const duringTue = { _officialClose: 355, _officialCloseDay: '2026-12-08', prevClose: 351.91 };
+  eq(at('2026-12-08T16:00:00Z', () => _tokenAnchorClose(duringTue)), 351.91, 'Tue 11 am: Monday\'s close');
+  const fri = { _officialClose: 360, _officialCloseDay: '2026-12-11', prevClose: 357 };
+  eq(at('2026-12-12T17:00:00Z', () => _tokenAnchorClose(fri)), 360, 'Saturday: Friday\'s close, not Thursday\'s');
+  eq(at('2026-12-08T13:00:00Z', () => _tokenAnchorClose({ _officialClose: 340, _officialCloseDay: '2026-12-04', prevClose: 338 })), null, 'stale Yahoo data: no anchor');
+});
 test('regular hours: holidays and the 1 pm early close', () => {
   eq(isRegularMarketHours(Date.parse('2026-11-26T16:00:00Z')), false, 'Thanksgiving');
   eq(isRegularMarketHours(Date.parse('2026-11-27T17:30:00Z')), true, '12:30 on the early-close day');

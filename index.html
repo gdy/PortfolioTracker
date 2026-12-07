@@ -2983,7 +2983,7 @@ const STOCK_NAMES = {
   "CRM": "Salesforce, Inc.", "CRWD": "CrowdStrike Holdings, Inc.", "CRWV": "CoreWeave, Inc.",
   "CSCO": "Cisco Systems, Inc.", "CVX": "Chevron Corporation", "DAX": "Global X DAX Germany ETF",
   "DELL": "Dell Technologies Inc.", "DFDV": "DeFi Development Corp.", "DHR": "Danaher Corporation",
-  "ETN": "Eaton Corporation plc", "EWG": "iShares MSCI Germany ETF", "EWQ": "iShares MSCI France ETF",
+  "ENHA": "Enhanced Group Inc.", "ETN": "Eaton Corporation plc", "EWG": "iShares MSCI Germany ETF", "EWQ": "iShares MSCI France ETF",
   "EWU": "iShares MSCI United Kingdom ETF", "EWY": "iShares MSCI South Korea ETF", "FAAA": "Fidelity AAA CLO ETF",
   "FDXF": "FedEx Freight Holding Company, Inc.", "FEZ": "State Street SPDR EURO STOXX 50 ETF",
   "FGDL": "Franklin Responsibly Sourced Gold ETF", "FLBL": "Franklin Senior Loan ETF",
@@ -4474,6 +4474,11 @@ function normalizeYahooChart(sym, chart) {
   return { ...makeEmptyQuote(sym),
     name: _name || sym,
     currency: (typeof meta.currency === 'string' && /^[A-Za-z]{3}$/.test(meta.currency)) ? meta.currency : null,
+    // The latest official (4 pm) close and its ET date. Outside the regular
+    // session regularMarketPrice IS that close, while previousClose is the one
+    // before it - see _tokenAnchorClose.
+    _officialClose: (typeof meta.regularMarketPrice === 'number' && meta.regularMarketPrice > 0) ? meta.regularMarketPrice : null,
+    _officialCloseDay: (typeof meta.regularMarketTime === 'number') ? _etNow(meta.regularMarketTime * 1000).toISOString().slice(0, 10) : null,
     price,
     change: price && prevClose ? price - prevClose : null,
     changePct: price && prevClose ? ((price - prevClose) / prevClose) * 100 : null,
@@ -5211,8 +5216,16 @@ async function _loadXStockPairs() {
 }
 // The trading session a timestamp belongs to: its ET date, rolled over at the
 // 9:30 open rather than at midnight (see fetchKrakenStockQuotes).
+//
+// Since December 2026 the trading day runs 9 pm to 8 pm ET: Nasdaq and NYSE
+// Arca trade overnight ("23/5"), and a trade after 9 pm carries the NEXT day's
+// trade date. So the session rolls at the 8 pm pause, and from then on the day
+// change is measured from the close just made. It used to roll at the 9:30
+// open, which left the whole night and pre-market measuring the token against
+// the close BEFORE that one - two days of movement shown as "today".
+const TRADE_DATE_ROLL_HOUR = 20;   // 8 pm ET
 function _xstockSessionOf(ts) {
-  return new Date(_etNow(ts).getTime() - 570 * 60000).toISOString().slice(0, 10);
+  return new Date(_etNow(ts).getTime() + (24 - TRADE_DATE_ROLL_HOUR) * 3600000).toISOString().slice(0, 10);
 }
 // The token's own price at the last close, for a day change while the proxy is
 // down. A keyless token row gets the stock's real previous close from one
@@ -5251,6 +5264,21 @@ function _closeBefore(session) {
     return _etWallToUtc(ds, NYSE_EARLY_CLOSES.has(ds) ? 780 : 960);
   }
   return null;
+}
+// The close a token row's day change is measured from, from a Yahoo quote: the
+// close of the last trading day before the current session. In the regular
+// and post-market hours that is Yahoo's previousClose; overnight and in the
+// pre-market (a new trade date, see _xstockSessionOf) it is the close just made,
+// which Yahoo reports as regularMarketPrice while previousClose still points a
+// day further back.
+function _tokenAnchorClose(yq) {
+  if (!yq || !yq._officialCloseDay) return null;
+  const closeAt = _closeBefore(_xstockSessionOf());
+  if (!closeAt) return null;
+  const want = _etNow(closeAt).toISOString().slice(0, 10);
+  if (yq._officialCloseDay === want) return yq._officialClose > 0 ? yq._officialClose : null;
+  if (yq._officialCloseDay > want) return yq.prevClose > 0 ? yq.prevClose : null;
+  return null;   // Yahoo's numbers are older than the close wanted: no anchor
 }
 function _queueXStockClose(sym) {
   const session = _xstockSessionOf();
@@ -7255,6 +7283,15 @@ async function _refreshAll(signal) {
   for (const sym of symbols) {
     const q = quoteData[sym];
     if (!q || !q.tokenNote || q.price == null) continue;
+    // Yahoo answered this pass: anchor to the official close of the right day
+    // (the merge may just have copied Yahoo's previousClose, which is a day too
+    // old overnight and before the open).
+    const _yq = yahooFinal && yahooFinal.data && yahooFinal.data[sym];
+    const _anchor = q.tokenNote.indexOf('Kraken') >= 0 ? _tokenAnchorClose(_yq) : null;
+    if (_anchor) {
+      q.prevClose = _anchor;
+      if (q._closeFromToken) { q._closeFromToken = false; q.tokenNote = q.tokenNote.replace(_XSTOCK_CLOSE_NOTE, ''); }
+    }
     // A token close that landed while this refresh was in flight was written to
     // the quote object the refresh has just replaced; pick it up from the cache.
     if (!(q.prevClose > 0)) {
@@ -11742,9 +11779,18 @@ function getMarketPhase() {
   // Returns 'active' during US market + extended hours (4am-8pm ET weekdays),
   // 'after' for weeknight off-hours (8pm-4am ET), or 'closed' for weekends and
   // exchange holidays.
+  // Since 23/5 trading began (2026-12-06) "after" also covers the overnight
+  // session, 9 pm-4 am: the week opens Sunday at 9 pm, a weekday holiday's
+  // overnight session still opens at 9 pm that evening, and nothing trades
+  // after 8 pm Friday. The app treats the overnight like the evening - a full
+  // refresh a minute - because the free stock feeds it uses (IEX, FinnHub,
+  // Yahoo) don't carry overnight prints; Kraken's tokens move all night anyway.
   const et = _etNow();
   const hour = et.getUTCHours();
+  const day = et.getUTCDay();
+  if (hour >= 21 && day >= 0 && day <= 4) return 'after';   // Sunday-Thursday night, holidays included
   if (_isMarketHoliday(et)) return 'closed';
+  if (day === 5 && hour >= 20) return 'closed';               // the week ends Friday 8 pm
   if (hour >= 4 && hour < 20) return 'active';
   return 'after'; // weeknight off-hours (8pm-4am ET)
 }
