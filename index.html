@@ -6732,8 +6732,62 @@ async function refreshAll() {
     }
   }
 }
+// ---- Daily re-enrichment ----
+// Performance, 52-week range, P/E, EPS, dividends, earnings date and analyst
+// rating are fetched once and then kept - which used to mean once per PAGE
+// LOAD. A tab left open for days (people do: one ran 10 days straight) kept a
+// past earnings date and a stale YTD, and after New Year's the YTD column would
+// still have measured from the previous January. So at each new trade date
+// (8 pm ET, see _xstockSessionOf) those fields are cleared and fetched again.
+// Prices, names and previous closes are untouched. The proxy behind keyless
+// enrichment is flaky, so if a field hasn't come back ENRICH_RESTORE_MS later,
+// yesterday's value is put back - except a date that has passed, and YTD once
+// the year has turned (that one is wrong, not just old).
+const ENRICH_RESTORE_MS = 120000;
+let _enrichDay = null;
+let _enrichPrev = null; // { at, year the old values are from, bySym: { SYM: { field: value } } }
+function _restoreDailyEnrichment(now = Date.now()) {
+  if (!_enrichPrev || now - _enrichPrev.at < ENRICH_RESTORE_MS) return 0;
+  const today = _etNow(now).toISOString().slice(0, 10);
+  const newYear = _etNow(now).getUTCFullYear() > _enrichPrev.year;
+  let n = 0;
+  for (const [sym, old] of Object.entries(_enrichPrev.bySym)) {
+    const q = quoteData[sym];
+    if (!q) continue;
+    for (const [k, v] of Object.entries(old)) {
+      if (q[k] != null) continue;
+      if (k === 'perfYTD' && newYear) continue;
+      if ((k === 'earningsDate' || k === 'exDivDate') && String(v).slice(0, 10) < today) continue;
+      q[k] = v; n++;
+    }
+  }
+  _enrichPrev = null;
+  return n;
+}
+function _expireDailyEnrichment() {
+  const day = _xstockSessionOf();
+  if (_enrichDay === null || day === _enrichDay) { _enrichDay = day; _restoreDailyEnrichment(); return false; }
+  const fromYear = +_enrichDay.slice(0, 4); // the values being cleared were fetched on this trade date
+  _enrichDay = day;
+  const bySym = {};
+  for (const [sym, q] of Object.entries(quoteData)) {
+    if (!q) continue;
+    const old = {};
+    for (const k of STICKY_QUOTE_FIELDS) { if (q[k] != null) old[k] = q[k]; q[k] = null; }
+    if (Object.keys(old).length) bySym[sym] = old;
+  }
+  _enrichPrev = { at: Date.now(), year: fromYear, bySym };
+  fetchedFundamentals.clear();
+  fetchedSummary.clear();
+  fetchedPerformance.clear();
+  fundamentalsCache = {};
+  _summaryFailCounts = {};
+  _fxHistoryDone = false;
+  return true;
+}
 async function _refreshAll(signal) {
   if (signal && signal.aborted) return;
+  _expireDailyEnrichment();
   const symbols = portfolio.map(p => p.symbol);
   if (symbols.length === 0) { renderTable(); updateSummary(); return; }
 

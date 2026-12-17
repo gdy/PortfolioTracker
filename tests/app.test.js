@@ -442,6 +442,22 @@ test('23/5: a token row is measured from the close just made, overnight and pre-
   eq(at('2026-12-12T17:00:00Z', () => _tokenAnchorClose(fri)), 360, 'Saturday: Friday\'s close, not Thursday\'s');
   eq(at('2026-12-08T13:00:00Z', () => _tokenAnchorClose({ _officialClose: 340, _officialCloseDay: '2026-12-04', prevClose: 338 })), null, 'stale Yahoo data: no anchor');
 });
+test('a tab left open re-fetches performance and fundamentals at each new trade date', () => {
+  quoteData.OLD = { ...makeEmptyQuote('OLD'), price: 10, prevClose: 9, name: 'Old Co', perfYTD: 12, earningsDate: '2026-11-01', pe: 20 };
+  fetchedPerformance.add('OLD'); fetchedFundamentals.add('OLD'); fundamentalsCache.OLD = { pe: 20 };
+  at('2026-12-31T20:00:00Z', () => { _enrichDay = null; eq(_expireDailyEnrichment(), false, 'first call only records the day'); eq(_expireDailyEnrichment(), false, 'same day: nothing'); });
+  eq(at('2027-01-04T15:00:00Z', () => _expireDailyEnrichment()), true, 'new trade date (and a new year)');
+  eq([quoteData.OLD.perfYTD, quoteData.OLD.earningsDate, quoteData.OLD.pe], [null, null, null], 'stale enrichment cleared');
+  eq([quoteData.OLD.price, quoteData.OLD.prevClose, quoteData.OLD.name], [10, 9, 'Old Co'], 'prices and names kept');
+  ok(!fetchedPerformance.has('OLD') && !fetchedFundamentals.has('OLD') && !fundamentalsCache.OLD, 'will be fetched again');
+  // The re-fetch failed (flaky proxy): two minutes on, yesterday's values come
+  // back - but not last year's YTD, and not an earnings date that has passed.
+  quoteData.OLD.perf1Y = 30; // this one did arrive
+  eq(_restoreDailyEnrichment(_enrichPrev.at + 1000), 0, 'too soon');
+  eq(_restoreDailyEnrichment(_enrichPrev.at + ENRICH_RESTORE_MS), 1, 'one field restored');
+  eq([quoteData.OLD.pe, quoteData.OLD.perfYTD, quoteData.OLD.earningsDate, quoteData.OLD.perf1Y], [20, null, null, 30]);
+  delete quoteData.OLD; _enrichDay = null;
+});
 test('regular hours: holidays and the 1 pm early close', () => {
   eq(isRegularMarketHours(Date.parse('2026-11-26T16:00:00Z')), false, 'Thanksgiving');
   eq(isRegularMarketHours(Date.parse('2026-11-27T17:30:00Z')), true, '12:30 on the early-close day');
