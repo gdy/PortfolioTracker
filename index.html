@@ -154,6 +154,9 @@
   @media (prefers-reduced-motion: reduce) {
     #add-position-btn.add-ready { animation: none; box-shadow: 0 0 0 2px rgba(51, 204, 136, 0.45); }
   }
+  .toolbar .use-cash { cursor: pointer; color: #ccc; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .use-cash-hint { flex-basis: 100%; font-size: 11px; line-height: 1.5; color: #9cc; }
+  .use-cash-hint.warn { color: #fb7; }
   .btn-danger { border-color: #a33; color: #e55; }
   .btn-danger:hover { background: #3a1a1a; }
   .btn-refresh { border-color: #48f; color: #6af; }
@@ -433,6 +436,7 @@
      reads as a caution. `cursor: help` invites the tooltip carrying the reason
      and the delay. Kept out of the document flow width-wise (superscript, 9px)
      so adding it never reflows the price column. */
+  .basis-mark { color: #d19a3d; font-size: 13px; font-weight: bold; line-height: 1; margin-right: 3px; padding: 0 2px; cursor: help; vertical-align: middle; }
   .delay-mark {
     color: #d19a3d;
     font-size: 9px;
@@ -520,7 +524,12 @@
   }
   .slide-wrap > .slide-inner {
     overflow: hidden;
+    /* Closed, its fields must not take keyboard focus: Tab used to walk through
+       every invisible setting. Hidden only once the slide has finished. */
+    visibility: hidden;
+    transition: visibility 0s 0.3s;
   }
+  .slide-wrap.show > .slide-inner { visibility: visible; transition: none; }
   .settings-bar {
     background: #0d0d1a;
     border-bottom: 1px solid #222;
@@ -1048,6 +1057,22 @@
     -webkit-appearance: none;
     margin: 0;
   }
+  /* The price of a private company, set by hand. */
+  .private-popover { width: min(270px, calc(100vw - 16px)); color: #bbb; font-size: 11px; line-height: 1.45; }
+  .private-popover { max-height: calc(100vh - 8px); overflow-y: auto; box-sizing: border-box; }
+  .private-popover label { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .private-popover label > span { flex: 1; }
+  .private-popover input:not([type="checkbox"]) {
+    width: 126px; box-sizing: border-box; background: #0a0a15; border: 1px solid #333; color: #e0e0e0;
+    padding: 4px 6px; font-size: 12px; border-radius: 2px; font-family: inherit; color-scheme: dark;
+  }
+  .private-popover p { margin: 0 0 8px; color: #999; }
+  .private-popover p.warn { color: #f0ad4e; }
+  .priv-set {
+    background: none; border: 0; padding: 0; font: inherit; color: #6fb3ff; cursor: pointer;
+    text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px;
+  }
+  .priv-card-btn { flex: 1; padding: 9px; }
   /* Quick-actions menu opened by clicking a row's symbol or company name. */
   .row-menu {
     position: fixed; background: #12122a; border: 1px solid #444;
@@ -1238,7 +1263,7 @@
   .mobile-detail-label { color: #666; }
   .mobile-detail-value { color: #ccc; text-align: right; }
   .mobile-card-actions {
-    display: flex; gap: 8px; margin-top: 12px; padding-top: 10px;
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 10px;
     border-top: 1px solid #222;
   }
   .mobile-card-actions .mobile-edit-group {
@@ -1361,6 +1386,9 @@
     /* .mobile-sort-bar visibility is controlled by JS (renderTable) so it
        hides when the portfolio is empty. */
 
+    /* Under 16px, iOS zooms the page in when one of these takes focus. */
+    .toolbar #refresh-interval, .mobile-sort-bar select, #share-url, .alert-popover input { font-size: 16px !important; }
+
     /* Toolbar: stack vertically, larger touch targets */
     .toolbar {
       flex-direction: column;
@@ -1385,7 +1413,12 @@
       font-size: 11px;
       margin-bottom: 2px;
     }
-    .toolbar > div:first-child > label { display: none; }
+    .toolbar > div:first-child > label:not(.use-cash) { display: none; }
+    .toolbar > div:first-child > .use-cash { grid-column: 1 / -1; order: 1; font-size: 13px; padding: 6px 0; gap: 8px; justify-content: flex-start; }
+    .toolbar .use-cash input { flex: none; width: 20px !important; height: 20px; min-height: 0; padding: 0; margin: 0; }
+    /* What the trade will do is read before the button that does it. */
+    .use-cash-hint { grid-column: 1 / -1; order: 2; font-size: 12px; }
+    .toolbar > div:first-child .btn-add { order: 3; }
     .toolbar > div:first-child .toolbar-num-wrap,
     .toolbar > div:first-child > input,
     .toolbar > div:first-child .date-input-wrap {
@@ -1663,7 +1696,10 @@
       <input type="date" id="date-input" style="width:120px;" />
       <span class="date-label">Date</span>
     </div>
+    <!-- Shown while the portfolio has a CASH row: see updateUseCash -->
+    <label class="use-cash" id="use-cash-wrap" style="display:none;" title="Take what you buy out of your CASH row, and put what you sell into it"><input type="checkbox" id="use-cash" onchange="updateUseCash()" /> Use cash</label>
     <button class="btn btn-add" id="add-position-btn" onclick="addPosition()">+ Add</button>
+    <div class="use-cash-hint" id="use-cash-hint" aria-live="polite" style="display:none;"></div>
   </div>
   <div style="margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
     <label class="auto-refresh-toggle">
@@ -1703,11 +1739,12 @@
       Drop a CSV file here or click to browse
       <input type="file" id="import-file" accept=".csv,.txt,.tsv" onchange="handleImportFile(this.files[0])" />
     </div>
-    <label>Or paste CSV data below</label>
-    <textarea id="import-text" placeholder="Symbol,Shares,Cost Basis,Date&#10;AAPL,100,150.00,2024-06-15&#10;TSLA,-50,240.00,2024-08-01" oninput="previewImport()"></textarea>
+    <label>Or paste CSV data, or a positions or accounts page copied from your broker's or bank's website</label>
+    <textarea id="import-text" onpaste="handleImportPaste(event)" placeholder="Symbol,Shares,Cost Basis,Date&#10;AAPL,100,150.00,2024-06-15&#10;TSLA,-50,240.00,2024-08-01" oninput="previewImport()"></textarea>
     <div class="import-format-hint">
       Auto-detects exports from <strong>Robinhood</strong>, <strong>E*Trade</strong>, <strong>Fidelity</strong>,
       <strong>Schwab</strong>, <strong>Webull</strong>, and <strong>Vanguard</strong>.<br/>
+      A bank export (<strong>Wells Fargo</strong>, <strong>Chase</strong>, <strong>Bank of America</strong>, <strong>Capital One</strong>, others) becomes a <strong>CASH</strong> line.<br/>
       Simple CSV: <code>Symbol, Shares, Cost, Date</code> &mdash; use negative shares for short positions.
     </div>
     <div class="import-preview" id="import-preview"></div>
@@ -1791,6 +1828,26 @@
   </div>
 </div>
 
+<!-- Price of a private company -->
+<div class="alert-popover private-popover" id="private-popover" style="display:none;" onclick="event.stopPropagation()"
+     onkeydown="if(event.key==='Enter'&&event.target.tagName==='INPUT'){event.preventDefault();savePrivatePrice();}" role="dialog" aria-labelledby="private-title">
+  <div id="private-title" style="margin-bottom:8px;">Price of <strong id="private-sym" style="color:#fff;"></strong></div>
+  <label><span>Per share, $</span><input type="number" id="private-price" step="any" min="0" /></label>
+  <label><span>As of</span><input type="date" id="private-date" /></label>
+  <p id="private-help">Use the latest funding round, 409A or tender price.</p>
+  <div id="private-live-wrap">
+    <label><input type="checkbox" id="private-live" onchange="_syncPrivateForm()" /><span>Move it with the market</span></label>
+    <div id="private-live-more">
+      <label><span>Company value at that price, $ billion</span><input type="number" id="private-val" step="any" min="0" placeholder="today&rsquo;s" /></label>
+      <p>Follows a small, volatile derivatives market in the company&rsquo;s value (Hyperliquid). An estimate, marked ~. Leave the value blank to measure from today.</p>
+    </div>
+  </div>
+  <div style="display:flex; gap:6px;">
+    <button class="btn btn-add" onclick="savePrivatePrice()" style="flex:1; font-size:11px; padding:4px;">Set</button>
+    <button class="btn" onclick="_closePrivatePopover()" style="flex:1; font-size:11px; padding:4px;">Cancel</button>
+  </div>
+</div>
+
 <div class="row-menu" id="alloc-hidden-menu" style="display:none;" onclick="event.stopPropagation()" role="menu" aria-label="Hidden charts">
   <div class="row-menu-sym">Hidden charts</div>
   <div id="alloc-hidden-items"></div>
@@ -1799,6 +1856,9 @@
 <div class="row-menu" id="row-menu" style="display:none;" onclick="event.stopPropagation()">
   <div class="row-menu-sym" id="row-menu-sym"></div>
   <button class="row-menu-item" onclick="_rowMenuAct('alert')">&#128276; Set price alert</button>
+  <button class="row-menu-item" id="row-menu-price" onclick="_rowMenuAct('price')" style="display:none;">&#9998; Set price</button>
+  <button class="row-menu-item" id="row-menu-private" onclick="_rowMenuAct('private')" style="display:none;">&#8644; Track as a private company</button>
+  <button class="row-menu-item" id="row-menu-trade" onclick="_rowMenuAct('trade')" style="display:none;">&#36; Buy or sell with cash</button>
   <button class="row-menu-item" onclick="_rowMenuAct('copy')">&#128203; Copy symbol</button>
   <button class="row-menu-item" id="row-menu-stock" onclick="_rowMenuAct('stock')" style="display:none;"></button>
   <button class="row-menu-item danger" onclick="_rowMenuAct('remove')">&#10005; Remove position</button>
@@ -1876,11 +1936,11 @@
       <div class="welcome-section">Getting started</div>
       <div class="step">
         <span class="step-num">&bull;</span>
-        <span><strong>Add a ticker</strong> &mdash; Type a symbol (e.g. AAPL, BTC, GOLD, or a currency like JPY) into the ticker box in the toolbar and click <strong>Add</strong>. Foreign listings (VOD.L, SHOP.TO) are shown in their own currency and counted in dollars.</span>
+        <span><strong>Add a ticker</strong> &mdash; Type a symbol (e.g. AAPL, BTC, GOLD, or a currency like JPY) into the ticker box in the toolbar and click <strong>Add</strong>. For cash, add <strong>CASH</strong> with the dollar amount as the quantity; then tick <strong>Use cash</strong> when you add a stock to pay for it from there (negative shares sell). Foreign listings (VOD.L, SHOP.TO) are shown in their own currency and counted in dollars.</span>
       </div>
       <div class="step">
         <span class="step-num">&bull;</span>
-        <span><strong>Import positions</strong> &mdash; Click the <strong>Import</strong> button to bulk-import from a CSV file or paste data directly. Auto-detects exports from <strong>Robinhood</strong>, <strong>E*Trade</strong>, <strong>Fidelity</strong>, <strong>Schwab</strong>, <strong>Webull</strong>, and <strong>Vanguard</strong>. You can also use a simple format: <code class="welcome-code">Symbol, Shares, Cost, Date</code></span>
+        <span><strong>Import positions</strong> &mdash; Click the <strong>Import</strong> button to bulk-import from a CSV file or paste data directly. Auto-detects exports from <strong>Robinhood</strong>, <strong>E*Trade</strong>, <strong>Fidelity</strong>, <strong>Schwab</strong>, <strong>Webull</strong>, and <strong>Vanguard</strong>; a bank export (Wells Fargo, Chase, Bank of America, Capital One and others) becomes a CASH line. You can also use a simple format: <code class="welcome-code">Symbol, Shares, Cost, Date</code></span>
       </div>
       <div class="step">
         <span class="step-num">&bull;</span>
@@ -2428,9 +2488,6 @@ function safeSet(key, value) {
     return false;
   }
 }
-// Reset the quota warning flag so a successful save path can resume notifying
-// the user of future failures (e.g. after they clear storage).
-function resetQuotaWarning() { _lsQuotaWarned = false; }
 let portfolio = lsGet('stonks_portfolio', '[]');
 let notes = lsGet('stonks_notes', '{}');
 let quoteData = {};
@@ -2590,6 +2647,8 @@ function undo() {
   updateSummary();
   syncWsSubscriptions();
   updateUndoRedoButtons();
+  // Or the line goes on describing what was just taken back ('Bought 3 MSFT...').
+  setStatus('Undone (Ctrl+Y to redo)', 'live');
 }
 function redo() {
   if (redoStack.length === 0) return;
@@ -2605,6 +2664,7 @@ function redo() {
   updateSummary();
   syncWsSubscriptions();
   updateUndoRedoButtons();
+  setStatus('Redone (Ctrl+Z to undo)', 'live');
 }
 // Esc closes the topmost open surface, whichever it is. Only the column menu,
 // the shortcuts list and the Welcome guide used to answer it - and none of them
@@ -2617,6 +2677,7 @@ function _closeTopSurface() {
   if (shown('col-menu')) { _closeColMenu(); return true; }
   if (shown('row-menu')) { _closeRowMenu(); return true; }
   if (shown('alert-popover')) { _closeAlertPopover(); return true; }
+  if (shown('private-popover')) { _closePrivatePopover(); return true; }
   if (shown('analyst-popover')) { _closeAnalystPopover(); return true; }
   if (open('shortcuts-overlay')) { document.getElementById('shortcuts-overlay').classList.remove('show'); return true; }
   if (open('share-overlay')) { document.getElementById('share-overlay').classList.remove('show'); return true; }
@@ -2702,7 +2763,7 @@ function saveNotes() {
 // would repaint a 15-minute-delayed number as if it were live.
 const _PERSIST_QUOTE_FIELDS = ['symbol', 'name', 'price', 'change', 'changePct', 'prevClose',
   'open', 'dayHigh', 'dayLow', 'volume', 'bid', 'ask', 'bidEstimated', 'askEstimated',
-  'delayedBy', 'delayedNote', 'tokenNote', 'priceEstimated', '_closeFromToken', 'currency', '_lastUpdate'];
+  'delayedBy', 'delayedNote', 'tokenNote', 'privNote', '_privKey', 'priceEstimated', '_closeFromToken', 'currency', '_lastUpdate'];
 function _saveQuotesNow() {
   _saveQuotesTimer = null;
   const syms = portfolio.map(p => p.symbol);
@@ -2925,9 +2986,17 @@ function resolveSymbolInput(raw, keepTicker) {
   // A currency written as a pair is never ambiguous: JPYUSD, JPYUSD=X.
   const pair = /^([A-Z]{3})USD(=X)?$/.exec(s);
   if (pair && FX_SET.has(pair[1])) return { symbol: currencySymbol(pair[1]), mappedFrom: null };
-  const mapped = keepTicker ? null
-    : (CRYPTO_MAP[s] || COMMODITY_MAP[s] || (FX_SET.has(s) && !FX_NOT_SHORTHAND.has(s) ? currencySymbol(s) : null));
+  // A private company, or one that has since listed, by name: no ticker is spelled that way.
+  if (Object.prototype.hasOwnProperty.call(PRIVATE_COMPANIES, s)) return { symbol: s + PRIVATE_SUFFIX, mappedFrom: null };
+  if (Object.prototype.hasOwnProperty.call(NOW_PUBLIC, s)) return { symbol: NOW_PUBLIC[s], mappedFrom: null };
+  const mapped = keepTicker ? null : _shorthandTarget(s);
   return mapped ? { symbol: mapped, mappedFrom: s } : { symbol: s, mappedFrom: null };
+}
+// What bare shorthand stands for (BTC -> BTC-USD, GOLD -> GC=F, JPY -> JPYUSD=X,
+// CASH -> cash), or null for an ordinary ticker.
+function _shorthandTarget(s) {
+  return CRYPTO_MAP[s] || COMMODITY_MAP[s] || (s === 'CASH' ? CASH_SYMBOL : null)
+    || (FX_SET.has(s) && !FX_NOT_SHORTHAND.has(s) ? currencySymbol(s) : null);
 }
 
 // ---- Currencies as positions ----
@@ -2944,8 +3013,18 @@ const FX_NAMES = {
   MXN: 'Mexican Peso', MYR: 'Malaysian Ringgit', NOK: 'Norwegian Krone', NZD: 'New Zealand Dollar',
   PHP: 'Philippine Peso', PLN: 'Polish Zloty', RON: 'Romanian Leu', SEK: 'Swedish Krona',
   SGD: 'Singapore Dollar', THB: 'Thai Baht', TRY: 'Turkish Lira', ZAR: 'South African Rand',
+  USD: 'US Dollar',
 };
 const FX_SET = new Set(Object.keys(FX_NAMES));
+// ---- Cash ----
+// Dollars held as cash are a currency row whose rate is always 1: quantity the
+// number of dollars, price $1.00, no day change. Shown and typed as CASH (or
+// USD); stored as "USDUSD=X" like the other currency rows. The stored key
+// matters: CASH is Pathward Financial's ticker and USD is a ProShares ETF, and
+// a saved row with either symbol has to stay that stock. Both are in
+// SHORTHAND_ALSO_LISTED, and CASH.US / USD.US reach them.
+const CASH_SYMBOL = 'USDUSD=X';
+function isCashSymbol(sym) { return sym === CASH_SYMBOL; }
 // Typed bare, these stay the stock: NOK is Nokia, far more often meant than the
 // krone. Enter NOKUSD for the currency. (JPY, HKD, INR, ILS and IDR are listed
 // tickers too, but obscure ones; they map to the currency like BTC maps to the
@@ -2959,7 +3038,86 @@ function currencyCodeOf(sym) {
 function isCurrencySymbol(sym) { return currencyCodeOf(sym) != null; }
 // What to print where a symbol is shown: a currency row reads "JPY", not its
 // stored key "JPYUSD=X".
-function displaySymbol(sym) { return currencyCodeOf(sym) || sym; }
+function displaySymbol(sym) { return isCashSymbol(sym) ? 'CASH' : isPrivateSymbol(sym) ? sym.slice(0, -PRIVATE_SUFFIX.length) : (currencyCodeOf(sym) || sym); }
+
+// ---- Private companies ----
+// Shares of a company that isn't listed: NAME.PVT, shown as NAME. Nothing free
+// publishes a price per share for one. On 2026-12-23 five tokens that each claim
+// to be one OpenAI share ran from $882 to $1,407. So the price is the user's own
+// (pos.priv: a funding round, a 409A, a tender), or their cost until they set one,
+// and the row is never sent to a stock source.
+//
+// OpenAI and Anduril also have a market in the company's VALUE: Hyperliquid
+// perpetuals run by EntropyIO, quoted in billions of dollars ($1 = $1B, per its
+// docs). That is no share price either, but it can move one: price set x value now
+// / value when it was set. Opt-in, and shown as an estimate ("~").
+//
+// pos.priv = { price, date, live, val }; val is the value, in $B, that goes with
+// the price, filled in from the market if the user leaves it blank.
+const PRIVATE_SUFFIX = '.PVT';
+// Known by bare name (still private on 2026-12-23); any other is NAME.PVT.
+const PRIVATE_COMPANIES = {
+  OPENAI: 'OpenAI', ANDURIL: 'Anduril Industries', STRIPE: 'Stripe', DATABRICKS: 'Databricks', REVOLUT: 'Revolut',
+  BYTEDANCE: 'ByteDance', CANVA: 'Canva', KALSHI: 'Kalshi', WAYMO: 'Waymo',
+};
+// Listed during 2026, and still typed by name: the ordinary stock.
+const NOW_PUBLIC = { SPACEX: 'SPCX', ANTHROPIC: 'ANT', CEREBRAS: 'CBRS' };
+const PRIVATE_MARKET = { 'OPENAI.PVT': 'io:OAI', 'ANDURIL.PVT': 'io:ANDURIL' };
+function isPrivateSymbol(sym) { return /^[A-Z0-9-]{1,20}\.PVT$/.test(sym || ''); }
+// Longest symbol taken from a file or a link: company names run longer than tickers.
+function _symbolTooLong(sym) { return sym.length > 10 && !isPrivateSymbol(sym); }
+// A saved, shared or imported pos.priv, checked; null if it holds no price.
+function _cleanPriv(p) {
+  const price = p ? parseFloat(p.price) : NaN, val = p ? parseFloat(p.val) : NaN;
+  if (!isFinite(price) || price <= 0) return null;
+  return { price, date: typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : '',
+    ...(p.live ? { live: true } : {}), ...(isFinite(val) && val > 0 ? { val } : {}) };
+}
+function _localDate() { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+const _privateMarks = {};   // market -> the company's value in $B, as last read
+async function fetchPrivateMarks() {
+  if (!portfolio.some(p => p.priv && p.priv.live && PRIVATE_MARKET[p.symbol])) return;
+  const mids = await _perpMids('io');
+  if (!mids) return;
+  for (const coin of Object.values(PRIVATE_MARKET)) {
+    const v = Object.prototype.hasOwnProperty.call(mids, coin) ? Number(mids[coin]) : NaN;
+    if (isFinite(v) && v > 0) _privateMarks[coin] = v; else delete _privateMarks[coin];
+  }
+}
+function _privateQuote(pos) {
+  const pv = pos.priv, name = displaySymbol(pos.symbol), coin = PRIVATE_MARKET[pos.symbol];
+  const set = pv ? pv.price : pos.costBasis;
+  if (!(set > 0)) return null;
+  const base = { ...makeEmptyQuote(pos.symbol), name: quoteName(pos.symbol, null), price: set, delayedBy: 0, _lastUpdate: Date.now() };
+  const yours = pv ? 'You set this price' + (pv.date ? ' for ' + pv.date : '') + '.' : 'No price has been set, so these shares are held at what they cost.';
+  const how = ' ' + name + ' is private, so no source publishes its share price. To change it, use \u201cSet price\u201d.';
+  if (!pv || !pv.live || !coin) return { ...base, privNote: yours + how };
+  const mark = _privateMarks[coin], key = pv.price + '|' + (pv.val || '');
+  if (!mark) {
+    // Until the market answers, keep the last estimate made from this same price.
+    const q = quoteData[pos.symbol];
+    if (q && q._privKey === key && q.price != null) return q;
+    return { ...base, privNote: yours + ' The market that would move it hasn\u2019t answered yet.' + how };
+  }
+  if (!pv.val) { pv.val = mark; savePortfolio(); }   // the value the price is measured from
+  const move = (mark / pv.val - 1) * 100;
+  return { ...base, price: pv.price * mark / pv.val, priceEstimated: true, _privKey: pv.price + '|' + pv.val,
+    privNote: 'An estimate, not a share price. You set $' + fmtPrice(pv.price) + (pv.date ? ' for ' + pv.date : '') + '; since then the company\u2019s value has gone '
+      + (move < 0 ? 'down ' : 'up ') + Math.abs(move).toFixed(1) + '% (from $' + _billions(pv.val) + ' to $' + _billions(mark)
+      + ') in a small, volatile derivatives market on Hyperliquid, read ' + _localDate() + '. New shares issued since would make each one worth less than this.' };
+}
+function _billions(v) { return v >= 1000 ? (v / 1000).toFixed(2) + 'T' : v.toFixed(1) + 'B'; }
+// Quotes are kept by symbol but these prices belong to the position, so they are
+// rewritten whenever the rows are drawn: after an undo, a new price, or a switch
+// to a portfolio holding the same company at another price.
+function syncPrivateQuotes() {
+  for (const pos of portfolio) {
+    if (!isPrivateSymbol(pos.symbol)) continue;
+    const q = _privateQuote(pos);
+    if (q) quoteData[pos.symbol] = q; else delete quoteData[pos.symbol];
+    errorSymbols.delete(pos.symbol);
+  }
+}
 
 // Company names for every stock Kraken lists a token for (plus GOOG), from
 // Yahoo, generated 2026-11-24. Without a key, names otherwise come only from
@@ -3039,13 +3197,14 @@ function isCryptoSymbol(sym) { return sym.endsWith('-USD') || CRYPTO_VALUES.has(
 function isCommoditySymbol(sym) { return COMMODITY_SYMBOLS.has(sym); }
 // Everything the stock sources (FinnHub, Alpaca, FMP, Kraken's tokens, Yahoo's
 // per-stock lookups, fundamentals, streaming) must leave alone.
-function isNonStock(sym) { return isCryptoSymbol(sym) || isCommoditySymbol(sym) || isCurrencySymbol(sym); }
+function isNonStock(sym) { return isCryptoSymbol(sym) || isCommoditySymbol(sym) || isCurrencySymbol(sym) || isPrivateSymbol(sym); }
 function assetClassOf(sym) {
-  return isCryptoSymbol(sym) ? 'crypto' : isCommoditySymbol(sym) ? 'commodity'
-       : isCurrencySymbol(sym) ? 'currency' : 'stock';
+  return isPrivateSymbol(sym) ? 'private' : isCryptoSymbol(sym) ? 'crypto' : isCommoditySymbol(sym) ? 'commodity'
+       : isCashSymbol(sym) ? 'cash' : isCurrencySymbol(sym) ? 'currency' : 'stock';
 }
 // The friendly name of a crypto, commodity or currency symbol, for messages.
 function assetName(sym) {
+  if (isCashSymbol(sym)) return 'cash (US dollars)';
   const c = currencyCodeOf(sym);
   return c ? FX_NAMES[c] : (CRYPTO_NAMES[sym] || commodityName(sym));
 }
@@ -3059,6 +3218,7 @@ function quoteName(sym, q) {
   if (isCommoditySymbol(sym)) return commodityName(sym);
   const c = currencyCodeOf(sym);
   if (c) return FX_NAMES[c];
+  if (isPrivateSymbol(sym)) return PRIVATE_COMPANIES[displaySymbol(sym)] || displaySymbol(sym);
   if (Object.prototype.hasOwnProperty.call(STOCK_NAMES, sym)) return STOCK_NAMES[sym];
   return n || '';
 }
@@ -3082,6 +3242,7 @@ function updateAddReadyState() {
   const shares = parseFloat(document.getElementById('shares-input').value);
   const cost = parseFloat(document.getElementById('cost-input').value);
   btn.classList.toggle('add-ready', !!ticker && isFinite(shares) && shares !== 0 && isFinite(cost));
+  updateUseCash();
 }
 ['ticker-input', 'shares-input', 'cost-input', 'date-input'].forEach(id => {
   const el = document.getElementById(id);
@@ -3112,6 +3273,10 @@ function mergedCostBasis(existingShares, existingCost, addShares, addCost) {
   if (totalShares === 0) return 0;
   const sameSide = (existingShares >= 0) === (addShares >= 0);
   if (sameSide) {
+    // A blank cost basis (0) is unknown, not free: averaged in, it halves the
+    // basis and shows a profit nobody made. The known one stands for every
+    // share instead, and mergeLot leaves the reason on the row.
+    if (existingShares !== 0 && !existingCost !== !addCost) return existingCost || addCost;
     const aW = Math.abs(existingShares), bW = Math.abs(addShares);
     const denom = aW + bW;
     return denom > 0 ? (existingCost * aW + addCost * bW) / denom : existingCost;
@@ -3119,6 +3284,134 @@ function mergedCostBasis(existingShares, existingCost, addShares, addCost) {
   if (Math.sign(existingShares) !== Math.sign(totalShares)) return addCost;
   return existingCost;
 }
+// "$461.78", or "80.00 GBp" for a listing priced in something else.
+function _priceText(symbol, v) {
+  const q = quoteData[symbol];
+  return (_isUsdQuote(q) ? '$' : '') + fmtPx(symbol, v) + (_isUsdQuote(q) ? '' : ' ' + q.currency);
+}
+// Why a merged row's cost basis covers shares whose own cost isn't known; ''
+// when nothing had to be assumed.
+function basisAssumption(pos, shares, cost) {
+  if (!pos || !pos.shares || !shares || isCashSymbol(pos.symbol)) return '';
+  if ((pos.shares > 0) !== (shares > 0) || !pos.costBasis === !cost) return '';
+  const total = Math.abs(+(pos.shares + shares).toFixed(8)), sym = displaySymbol(pos.symbol);
+  return pos.costBasis
+    ? 'No cost was entered for the ' + Math.abs(shares) + ' ' + sym + ' added, so all ' + total + ' use the ' + _priceText(pos.symbol, pos.costBasis) + ' you already had.'
+    : 'The ' + Math.abs(pos.shares) + ' ' + sym + ' you already had have no cost basis, so all ' + total + ' use the ' + _priceText(pos.symbol, cost) + ' of the new shares.';
+}
+// Add a lot to a row: the one way it is done, whether typed, imported or
+// sample data. Returns the assumption made about its cost basis, if any, which
+// also stays on the row (basisWhy) until the basis is edited by hand.
+function mergeLot(pos, shares, cost) {
+  const why = basisAssumption(pos, shares, cost);
+  const sameSide = (pos.shares >= 0) === (shares >= 0);
+  const wasFlat = pos.shares === 0;
+  pos.costBasis = mergedCostBasis(pos.shares, pos.costBasis, shares, cost);
+  const before = pos.shares;
+  pos.shares = pos.shares + shares;
+  if (why) pos.basisWhy = why;
+  else if (wasFlat || pos.shares === 0 || (before > 0) !== (pos.shares > 0)) delete pos.basisWhy;   // closed or flipped: that basis is gone
+  else if (pos.basisWhy && sameSide && cost && !/averaged in\.$/.test(pos.basisWhy)) pos.basisWhy += ' Shares added since are averaged in.';
+  return why;
+}
+// A number field is 70px, seven digits: $1,234,567.89 of cash read "1234567".
+// Longer values get the room they need, up to 13 digits; past four decimals a
+// share count or an averaged basis (277.0710000001) can run off the end.
+function _numDigits(v) { return Math.min(13, String(Math.abs(v) >= 1 ? +Number(v).toFixed(4) : v || '').length); }
+function _numFieldWidth(v) {
+  const n = _numDigits(v);
+  return n > 6 ? ' style="width:calc(' + n + 'ch + 24px)"' : '';
+}
+// The same on a phone's card, where quantity and cost share a line: each asks for
+// the width it needs, and where there isn't room for both, they take a line each.
+function _cardFieldWidth(v) {
+  return ' style="flex-basis:' + (Math.max(_numDigits(v), 3) * 9 + 64) + 'px"';
+}
+// The mark beside such a cost basis; hover or tap it for the reason.
+function basisMarkHtml(pos) {
+  return pos.basisWhy && pos.costBasis ? '<sup class="basis-mark" tabindex="0" role="note" data-why="' + escAttr(pos.basisWhy + ' Edit the cost basis to correct it.') + '">*</sup>' : '';
+}
+
+// ---- Buying and selling with the portfolio's cash ----
+// With "Use cash" ticked, adding a position also moves the CASH row: a buy
+// (positive shares, or covering a short) takes shares x price out of it, and a
+// sale (negative shares) puts it in. Both rows change in one undo step.
+function cashRow() { return portfolio.find(p => isCashSymbol(p.symbol)) || null; }
+// What to type to get this row's symbol back from resolveSymbolInput: the stock
+// BTC has to be written BTC.US, or it comes back as bitcoin.
+function _typedSymbol(sym) { return _shorthandTarget(sym) ? sym + '.US' : sym; }
+// A Yahoo listing suffix (VOD.L, SHOP.TO, 7203.T), as against a US share class
+// (BRK.B): this ticker isn't priced in dollars, even before there is a quote.
+function _isForeignTicker(sym) { return !isPrivateSymbol(sym) && /\.([A-Z]{2,3}|[LTFV])$/.test(sym); }
+// What a trade does to the cash. Null when there is nothing to work out (no
+// cash row, or the row being added IS the cash). { need } names what is
+// missing. `cost` is per share in the listing's currency, or null if left
+// blank, in which case the last price stands in for it.
+function planCashTrade(symbol, shares, cost) {
+  const row = cashRow();
+  if (!row || !symbol || isCashSymbol(symbol)) return null;
+  if (!isFinite(shares) || shares === 0) return { need: 'shares' };
+  const q = quoteData[symbol];
+  const typed = cost != null && isFinite(cost);
+  const price = typed ? cost : (q && q.price != null ? q.price : null);
+  if (price == null || !(price >= 0)) return { need: 'price' };
+  const fx = _isForeignTicker(symbol) && !(q && q.currency) ? null : usdPerUnit(q);
+  if (fx == null) return { need: 'rate' };
+  const cents = v => Math.round(v * 100) / 100;
+  const amount = cents(shares * price * fx);     // out of cash; negative puts it in
+  const pos = portfolio.find(p => p.symbol === symbol);
+  return { price, typed, amount, before: row.shares, after: cents(row.shares - amount), held: pos ? pos.shares : 0 };
+}
+function _readCashTrade() {
+  const { symbol } = resolveSymbolInput(document.getElementById('ticker-input').value);
+  const cost = parseFloat(document.getElementById('cost-input').value);
+  return { symbol, shares: parseFloat(document.getElementById('shares-input').value), cost: isFinite(cost) ? cost : null };
+}
+// Show the tick box while there is cash to use, and under it, before anything
+// is committed, exactly what adding this will do to the cash.
+function updateUseCash() {
+  const wrap = document.getElementById('use-cash-wrap'), box = document.getElementById('use-cash');
+  const hint = document.getElementById('use-cash-hint');
+  if (!wrap || !box || !hint) return;
+  const row = cashRow();
+  wrap.style.display = row ? '' : 'none';
+  if (!row) box.checked = false;
+  const { symbol, shares, cost } = _readCashTrade();
+  const plan = box.checked ? planCashTrade(symbol, shares, cost) : null;
+  // Also shown without the box: a cost basis that will have to stand for
+  // shares whose own cost isn't known.
+  const basis = basisAssumption(portfolio.find(p => p.symbol === symbol), shares, plan && !plan.need ? plan.price : (cost || 0));
+  hint.style.display = box.checked || basis ? '' : 'none';
+  if (!box.checked) {
+    hint.classList.remove('warn');
+    if (hint.textContent !== basis) hint.textContent = basis;
+    return;
+  }
+  let text, warn = false;
+  if (!symbol || (plan && plan.need === 'shares')) {
+    text = fmtDollar(row.shares) + ' in cash. Enter shares to buy, or negative shares to sell and put the money into cash.';
+  } else if (!plan) {
+    text = 'Adding cash itself: nothing is taken from it.';
+  } else if (plan.need) {
+    text = _cashNeedText(symbol, plan.need); warn = true;
+  } else {
+    const n = Math.abs(shares);
+    const at = _priceText(symbol, plan.price) + (plan.typed ? '' : ' (the last price; enter a cost to change it)');
+    warn = shares > 0 && plan.after < 0;
+    text = (shares > 0 ? 'Buying ' : 'Selling ') + n + ' ' + displaySymbol(symbol) + ' at ' + at
+      + (shares > 0 ? ' takes ' + fmtDollar(plan.amount) + ' from cash, leaving ' : ' puts ' + fmtDollar(-plan.amount) + ' into cash, making ') + fmtDollar(plan.after) + '.'
+      + (warn ? ' That is more than the ' + fmtDollar(plan.before) + ' you have.' : '')
+      + (shares < 0 && n > Math.max(plan.held, 0) ? (plan.held > 0 ? ' You hold ' + plan.held + ', so the rest becomes a short.' : ' You hold none, so this opens a short.') : '')
+      + (basis ? ' ' + basis : '');
+  }
+  hint.classList.toggle('warn', warn);
+  if (hint.textContent !== text) hint.textContent = text;   // unchanged text isn't re-announced
+}
+function _cashNeedText(symbol, need) {
+  return need === 'price' ? 'Enter the price per share of ' + displaySymbol(symbol) + ' in Cost, to work out the cash.'
+    : 'The exchange rate for ' + displaySymbol(symbol) + ' isn\u2019t known yet. Untick \u201cUse cash\u201d to add it, then adjust the CASH row yourself.';
+}
+
 function addPosition() {
   const tickerEl = document.getElementById('ticker-input');
   const sharesEl = document.getElementById('shares-input');
@@ -3136,27 +3429,37 @@ function addPosition() {
   }
   const sharesRaw = parseFloat(sharesEl.value);
   if (!isFinite(sharesRaw) || sharesRaw === 0) {
-    setStatus('Enter shares for ' + symbol + ' (negative for short)', 'error');
+    setStatus('Enter shares for ' + displaySymbol(symbol) + ' (negative for short)', 'error');
     sharesEl.focus();
     return;
   }
   const shares = sharesRaw;
-  const costBasis = parseFloat(costEl.value) || 0;
+  let costBasis = parseFloat(costEl.value) || 0;
   const purchaseDate = dateEl.value || '';
+  const cash = document.getElementById('use-cash').checked ? planCashTrade(symbol, shares, _readCashTrade().cost) : null;
+  if (cash && cash.need) {
+    setStatus(_cashNeedText(symbol, cash.need), 'error');
+    if (cash.need === 'price') costEl.focus();
+    return;
+  }
+  if (cash && shares > 0 && cash.after < 0 && !confirm('This costs ' + fmtDollar(cash.amount) + ' and you have ' + fmtDollar(cash.before)
+      + ' in cash.\n\nBuy it anyway and take cash to ' + fmtDollar(cash.after) + '?')) return;
+  if (cash) costBasis = cash.price;
   pushUndo(); // after validation — don't pollute undo stack with no-ops
 
   const existing = portfolio.find(p => p.symbol === symbol);
+  let basisWhy = '';
   if (existing) {
     // Use the shared lot-merge helper so manual adds handle opposite-side
     // (partial-close) lots correctly — the old inline weighted average mixed
     // the closing price into the basis and produced bogus P&L on the surviving
     // shares (e.g. adding -5 @ $120 onto 10 long @ $100 wrongly yielded $80).
-    existing.costBasis = mergedCostBasis(existing.shares, existing.costBasis, shares, costBasis);
-    existing.shares = existing.shares + shares;
+    basisWhy = mergeLot(existing, shares, costBasis);
     if (purchaseDate && !existing.purchaseDate) existing.purchaseDate = purchaseDate;
   } else {
     portfolio.push({ symbol, shares, costBasis, purchaseDate });
   }
+  if (cash) cashRow().shares = cash.after;
   errorSymbols.delete(symbol);
   fetchedSummary.delete(symbol);
   fetchedFundamentals.delete(symbol);
@@ -3169,6 +3472,7 @@ function addPosition() {
   savePortfolio();
   renderTable();
   updateSummary();
+  const typedText = tickerEl.value;
   tickerEl.value = ''; sharesEl.value = ''; costEl.value = ''; dateEl.value = '';
   updateDateLabel();
   updateAddReadyState(); // fields are empty again — stop the ready pulse
@@ -3181,10 +3485,19 @@ function addPosition() {
   } else {
     tickerEl.focus();
   }
-  // Say so when shorthand was converted, and how to get the security instead.
-  const fetchingMsg = mappedFrom
+  // Say so when shorthand was converted, and how to get the security instead;
+  // and what a trade did to the cash.
+  const cashMsg = cash ? (shares > 0 ? 'Bought ' : 'Sold ') + Math.abs(shares) + ' ' + displaySymbol(symbol) + ' for ' + fmtDollar(Math.abs(cash.amount))
+    + '. Cash is now ' + fmtDollar(cash.after) + ' (Ctrl+Z to undo)' : '';
+  const typedName = normalizeSymbolInput(typedText);
+  const nameMsg = existing ? '' : isPrivateSymbol(symbol)
+    ? quoteName(symbol, null) + ' is a private company, so its price is yours to set. ' + (costBasis ? 'It is held at your cost until then: click its name, then \u201cSet price\u201d.' : 'Click \u201cset price\u201d on its row.')
+    : NOW_PUBLIC[typedName] === symbol ? typedName + ' is a listed company now: added as ' + symbol + '.'
+    : /^[A-Z]{6,}$/.test(symbol) ? 'No US ticker is as long as ' + symbol + '. If it is a private company, enter it as ' + symbol + PRIVATE_SUFFIX + '.' : '';
+  const fetchingMsg = nameMsg ? (cashMsg ? cashMsg + '. ' : '') + nameMsg : (cashMsg && mappedFrom ? cashMsg + '. ' : cashMsg) + (cashMsg && !mappedFrom ? '' : mappedFrom
     ? 'Added ' + mappedFrom + ' as ' + assetName(symbol) + ' (' + symbol + '). For the stock or ETF with that ticker, enter ' + mappedFrom + '.US'
-    : 'Fetching data for ' + symbol + '...';
+    : basisWhy ? '' : 'Fetching data for ' + symbol + '...') + (basisWhy ? (cashMsg || mappedFrom ? '. ' : '') + basisWhy : '');
+  const keepMsg = !!(mappedFrom || cash || basisWhy || nameMsg);
   setStatus(fetchingMsg, 'loading');
   // Fire a targeted single-symbol fetch immediately so the new symbol's price
   // shows up without waiting for the in-progress refresh to complete. This is
@@ -3196,7 +3509,7 @@ function addPosition() {
   fetchOneSymbolNow(symbol).then(() => {
     const el = document.getElementById('status-text');
     if (!el || el.textContent !== fetchingMsg) return;
-    if (!mappedFrom && quoteData[symbol] && quoteData[symbol].price != null) {
+    if (!keepMsg && quoteData[symbol] && quoteData[symbol].price != null) {
       setStatus(symbol + ' loaded', 'live');
     }
   });
@@ -3208,7 +3521,7 @@ function addPosition() {
     syncWsSubscriptions();
     // The refresh's own status replaced the note about the conversion within
     // milliseconds; put it back so it can actually be read (until the next tick).
-    if (mappedFrom && portfolio.some(p => p.symbol === symbol)) setStatus(fetchingMsg, 'live');
+    if (keepMsg && portfolio.some(p => p.symbol === symbol)) setStatus(fetchingMsg, 'live');
   });
 }
 
@@ -3360,8 +3673,7 @@ function loadSampleData() {
     const purchaseDate = new Date(Date.now() - daysAgo * 86400000).toISOString().slice(0, 10);
     const existing = portfolio.find(p => p.symbol === symbol);
     if (existing) {
-      existing.costBasis = mergedCostBasis(existing.shares, existing.costBasis, item.shares, item.cost);
-      existing.shares = existing.shares + item.shares;
+      mergeLot(existing, item.shares, item.cost);
     } else {
       portfolio.push({ symbol, shares: item.shares, costBasis: item.cost, purchaseDate });
     }
@@ -3453,7 +3765,7 @@ function updateShares(symbol, val) {
 }
 function updateCost(symbol, val) {
   const p = portfolio.find(p => p.symbol === symbol);
-  if (p) { pushUndo(); p.costBasis = parseFloat(val) || 0; savePortfolio(); renderTable(true); updateSummary(); }
+  if (p) { pushUndo(); p.costBasis = parseFloat(val) || 0; delete p.basisWhy; savePortfolio(); renderTable(true); updateSummary(); }
 }
 function updateDate(symbol, val) {
   const p = portfolio.find(p => p.symbol === symbol);
@@ -3695,7 +4007,8 @@ function splitCsvRecords(text) {
 
 function parseNumber(val, decimalComma) {
   if (typeof val !== 'string') return NaN;
-  let v = val.trim().replace(/\((.+)\)/, '-$1');
+  // Web pages write minus as U+2212 (and some as a dash); parseFloat reads neither.
+  let v = val.trim().replace(/[\u2212\u2012\u2013]/g, '-').replace(/\((.+)\)/, '-$1');
   if (decimalComma) {
     // European notation: 1.234,56 - dots group thousands, the comma is the
     // decimal mark. Strip the groupers first, then normalise the comma.
@@ -3801,8 +4114,11 @@ function detectColumns(headers) {
   // round-trips; several brokers carry a currency column for foreign holdings.
   const notesIdx = claim(tryMatch(['notes', 'note', 'memo', 'comments', 'comment']));
   const currencyIdx = claim(tryMatch(['currency', 'ccy', 'price currency', 'trade currency']));
+  // 9. Market value - only for a cash row with no quantity (Schwab's "Cash &
+  // Cash Investments", E*Trade's CASH), whose amount sits in this column.
+  const valueIdx = claim(tryMatch(['market value', 'current value', 'mkt val', 'mkt value', 'total value', 'value']));
 
-  return { symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx, notesIdx, currencyIdx };
+  return { symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx, notesIdx, currencyIdx, valueIdx };
 }
 
 function parseDate(val) {
@@ -3832,16 +4148,494 @@ function parseDate(val) {
   return '';
 }
 
+// ---- Cash in a brokerage export ----
+// Brokers list an account's cash as a row of its own, never under a ticker:
+// Schwab "Cash & Cash Investments", Fidelity's core position "SPAXX**" (the **
+// marks the account's cash sweep), E*Trade "CASH", others "Cash & Sweep",
+// "Money Market", "Bank Sweep". Such a row becomes the CASH line. A one-word
+// ticker never matches except CASH itself and Fidelity's ** form, and "keep the
+// tickers as written" leaves those two as securities.
+function _isCashRowLabel(raw, keepTickers) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return false;
+  // "SPAXX**", or "SPAXX** HELD IN MONEY MARKET" when a pasted cell joins the two.
+  if (/^[A-Z0-9]+\*\*(\s|$)/i.test(s) || /^cash$/i.test(s)) return !keepTickers;
+  return /\s/.test(s) && /^(cash|money market|bank sweep|bank deposit|brokerage cash|sweep|core position|fdic)\b/i.test(s);
+}
+
+// The CASH line such a row becomes. A row that says just "CASH" could also be
+// Pathward Financial's ticker, so it is reported like any other shorthand,
+// which brings up the preview's "keep the tickers as written".
+function _cashRow(amount, label) {
+  return { symbol: CASH_SYMBOL, shares: amount, costBasis: 0, purchaseDate: '', lastPrice: null,
+    mappedFrom: /^cash$/i.test(label) ? 'CASH' : null, note: '', currency: null, cashFrom: label };
+}
+
+// ---- Bank account exports ----
+// A bank's download is a list of transactions, not holdings. What the
+// portfolio wants from it is the account's balance, as a CASH line.
+//
+// The layouts below were checked (2026-12-23) against real exports and the
+// importers other projects keep for them:
+//   Wells Fargo   "DATE","DESCRIPTION","AMOUNT","CHECK #","STATUS" (checking
+//                 and cards alike, newest first); older files have no header:
+//                 "12/22/2026","-45.67","*","","DESC". No balance either way.
+//   Chase         Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #
+//   Bank of America  summary lines ("Ending balance as of ...") above
+//                 Date,Description,Amount,Running Bal.
+//   Capital One 360  Account Number,Transaction Description,Transaction Date,
+//                 Transaction Type,Transaction Amount,Balance - the amount has
+//                 no sign; the type says Debit or Credit. Dates MM/DD/YY.
+//   Schwab Bank   Date,Status,Type,CheckNumber,Description,Withdrawal,Deposit,
+//                 RunningBalance; a date can read "09/20/2026 as of 09/18/2026".
+//   US Bank       Date,Transaction,Name,Memo,Amount (no balance)
+//   Ally          Date, Time, Amount, Type, Description (no balance)
+//   USAA          Date,Description,Original Description,Category,Amount,Status
+//   Navy Federal  Posting Date,...,Amount,Credit Debit Indicator,...,Description
+//                 - every amount positive, the indicator gives the direction.
+// Credit cards (Chase, Bank of America, Capital One, Citi, Amex, Discover,
+// Apple Card) are recognised too: their balance is money owed, not cash, so
+// nothing is filled in and the preview says so.
+// Any other file with a date, a description and an amount (or debit/credit
+// columns) is read the same way, with its balance column if it has one.
+// Returns null when the text isn't a bank export.
+const BANK_LAYOUTS = [
+  // [name, is a card, header words that must all be present]
+  ['Wells Fargo', false, ['date', 'description', 'amount', 'check', 'status']],
+  ['Chase', false, ['details', 'posting date', 'description', 'amount', 'balance']],
+  ['Chase', true, ['transaction date', 'post date', 'description', 'category', 'amount']],
+  ['Bank of America', false, ['date', 'description', 'amount', 'running bal']],
+  ['Bank of America', true, ['posted date', 'reference number', 'payee', 'amount']],
+  ['Capital One', true, ['transaction date', 'posted date', 'card no', 'description']],
+  ['Capital One', false, ['transaction description', 'transaction date', 'transaction type', 'transaction amount']],
+  ['Citi', true, ['status', 'date', 'description', 'debit', 'credit']],
+  ['American Express', true, ['date', 'description', 'card member', 'amount']],
+  ['Discover', true, ['trans date', 'post date', 'description', 'amount']],
+  ['Apple Card', true, ['transaction date', 'clearing date', 'description', 'amount usd']],
+  ['Schwab Bank', false, ['date', 'description', 'withdrawal', 'deposit', 'runningbalance']],
+  ['USAA', false, ['date', 'description', 'original description', 'amount']],
+  ['Navy Federal', false, ['posting date', 'amount', 'credit debit indicator', 'description']],
+  ['US Bank', false, ['date', 'transaction', 'name', 'memo', 'amount']],
+  ['Ally', false, ['date', 'time', 'amount', 'type', 'description']],
+];
+function parseBankExport(lines, delim, num) {
+  const rows = lines.map(l => parseCSVLine(l, delim).map(c => String(c == null ? '' : c).trim()));
+  const txns = []; // { date, amount, balance }
+  let bank = null, card = false, balance = null, balanceDate = '', balanceFrom = '';
+
+  const wf = rows.filter(r => r.length >= 5 && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(r[0]) && r[2] === '*' && isFinite(num(r[1])));
+  if (wf.length > 0 && wf.length >= rows.length * 0.8) {
+    bank = 'Wells Fargo';
+    for (const r of wf) txns.push({ date: parseDate(r[0]), amount: num(r[1]), balance: null });
+  } else {
+    for (const r of rows.slice(0, 12)) {
+      const m = /^ending balance(?: as of (\d{1,2}\/\d{1,2}\/\d{4}))?/i.exec(r[0] || '');
+      const v = m ? r.slice(1).map(num).filter(x => isFinite(x)).pop() : undefined;
+      if (v !== undefined) {
+        balance = v; balanceDate = m[1] ? parseDate(m[1]) : '';
+        balanceFrom = 'the \u201cEnding balance\u201d line'; bank = 'Bank of America';
+      }
+    }
+    let H = null, hdr = -1;
+    for (let h = 0; h < Math.min(rows.length, 20) && !H; h++) {
+      const low = rows[h].map(c => c.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim());
+      const find = names => { for (const n of names) { const i = low.indexOf(n); if (i >= 0) return i; } return -1; };
+      const c = {
+        date: find(['posting date', 'posted date', 'post date', 'transaction date', 'trans date', 'date']),
+        amount: find(['amount', 'transaction amount', 'amount usd']),
+        debit: find(['debit', 'debits', 'debit amount', 'withdrawal', 'withdrawals', 'withdrawal amount']),
+        credit: find(['credit', 'credits', 'credit amount', 'deposit', 'deposits', 'deposit amount']),
+        desc: find(['description', 'transaction description', 'details', 'payee', 'name', 'memo', 'transaction', 'merchant']),
+        bal: find(['balance', 'running bal', 'running balance', 'runningbalance', 'available balance', 'ledger balance', 'account balance']),
+        way: find(['credit debit indicator', 'transaction type', 'type']),
+        status: find(['status']),
+      };
+      if (c.date >= 0 && c.desc >= 0 && (c.amount >= 0 || c.debit >= 0 || c.credit >= 0)) { H = c; hdr = h; H.low = low; }
+    }
+    if (H) {
+      const layout = BANK_LAYOUTS.find(([, , need]) => need.every(n => H.low.includes(n)));
+      if (layout) { if (!bank) bank = layout[0]; card = layout[1]; }
+      for (const r of rows.slice(hdr + 1)) {
+        const dateText = String(r[H.date] || '').split(/\s+as of\s+/i)[0];
+        const date = BANK_DATE_RE.test(dateText) ? parseDate(dateText) : '';
+        if (!date) continue;
+        // A pending row comes again once it posts.
+        if (H.status >= 0 && /^pending$/i.test(r[H.status] || '')) continue;
+        let amount;
+        if (H.amount >= 0) {
+          amount = num(r[H.amount] || '');
+          // Unsigned amounts with a Debit/Credit column (Capital One 360, Navy
+          // Federal). Chase's "Details" says DEBIT too, but signs its amounts.
+          if (amount > 0 && H.way >= 0 && /^debit$/i.test(r[H.way] || '')) amount = -amount;
+        } else {
+          const cr = num(r[H.credit] || ''), db = num(r[H.debit] || '');
+          amount = (isFinite(cr) ? Math.abs(cr) : 0) - (isFinite(db) ? Math.abs(db) : 0);
+        }
+        if (!isFinite(amount)) continue;
+        const b = H.bal >= 0 ? num(r[H.bal] || '') : NaN;
+        txns.push({ date, amount, balance: isFinite(b) ? b : null });
+      }
+      // The balance after the newest transaction. Files run either way (Chase
+      // newest first, Bank of America oldest first), so the order of the dates
+      // says which of several same-day rows came last.
+      if (balance == null && !card) {
+        const withBal = txns.filter(t => t.balance != null);
+        if (withBal.length) {
+          let newestFirst = txns[0].date > txns[txns.length - 1].date;
+          if (txns[0].date === txns[txns.length - 1].date) {
+            // One day only: each balance is the one before it plus its own
+            // amount, which only works out in the direction the file runs.
+            let down = 0, up = 0;
+            for (let i = 0; i + 1 < txns.length; i++) {
+              const a = txns[i], b = txns[i + 1];
+              if (a.balance == null || b.balance == null) continue;
+              if (Math.abs(a.balance - b.balance - a.amount) < 0.005) down++;
+              if (Math.abs(b.balance - a.balance - b.amount) < 0.005) up++;
+            }
+            newestFirst = down >= up;
+          }
+          const top = withBal.reduce((a, t) => t.date > a.date || (t.date === a.date && !newestFirst) ? t : a);
+          balance = top.balance; balanceDate = top.date;
+          balanceFrom = 'the \u201c' + rows[hdr][H.bal] + '\u201d column';
+        }
+      }
+    }
+  }
+  if (txns.length === 0 && balance == null) return null;
+  const dates = txns.map(t => t.date).filter(Boolean).sort();
+  return {
+    bank, card, count: txns.length, from: dates[0] || '', to: dates[dates.length - 1] || '',
+    net: txns.reduce((s, t) => s + t.amount, 0), balance, balanceDate, balanceFrom,
+  };
+}
+const BANK_DATE_RE = /^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}$|^\d{4}-\d{2}-\d{2}/;
+
+// ---- Pasting from a brokerage or bank website ----
+// Copying a table off a web page puts it on the clipboard twice: as HTML and
+// as plain text. The plain text is the unreliable one - a cell holding a
+// symbol and its name on two lines breaks its row in two, and the div-based
+// grids most brokerages use now come out one cell per line. So a paste into
+// the import box reads the HTML instead and rebuilds the rows: <table> rows,
+// or ARIA grid rows (role="row" / "gridcell"), joining the halves of a grid
+// row that a pinned column splits in two. Parsed with DOMParser, which runs
+// nothing: only text is read out of it.
+const _PASTE_DROP = 'script,style,noscript,template,svg,button,select,input,textarea,img,[aria-hidden="true"]';
+const _BLOCK_TAGS = /^(DIV|P|LI|UL|OL|TR|TD|TH|BR|H[1-6]|SECTION|ARTICLE|HEADER|FOOTER|TABLE|TBODY|THEAD|DL|DT|DD)$/;
+function _pasteCellText(el) {
+  let out = '';
+  const walk = n => {
+    if (n.nodeType === 3) { out += n.nodeValue; return; }
+    if (n.nodeType !== 1) return;
+    const block = _BLOCK_TAGS.test(n.tagName);
+    if (block) out += ' ';
+    for (const c of n.childNodes) walk(c);
+    if (block) out += ' ';
+  };
+  walk(el);
+  return out.replace(/[\s\u00a0]+/g, ' ').trim();
+}
+function htmlTableToTsv(html) {
+  if (!html || !/<(table|tr|[^>]+role\s*=\s*["']?(row|grid))/i.test(html)) return null;
+  let doc;
+  try { doc = new DOMParser().parseFromString(html, 'text/html'); } catch (e) { return null; }
+  doc.querySelectorAll(_PASTE_DROP).forEach(n => n.remove());
+  let rows = [];
+  for (const table of doc.querySelectorAll('table')) {
+    if (table.querySelector('table')) continue;   // a layout table around the real one
+    for (const tr of table.rows) rows.push([...tr.cells].map(_pasteCellText));
+  }
+  if (rows.length < 2) {
+    rows = [];
+    const byKey = new Map();
+    for (const row of doc.querySelectorAll('[role="row"]')) {
+      const cells = [...row.querySelectorAll('[role="gridcell"],[role="cell"],[role="columnheader"],[role="rowheader"]')]
+        .filter(c => c.closest('[role="row"]') === row);
+      if (cells.length === 0) continue;
+      const key = row.getAttribute('aria-rowindex') || row.getAttribute('row-index') || ('#' + byKey.size);
+      const list = byKey.get(key) || [];
+      for (const c of cells) list.push({ col: +(c.getAttribute('aria-colindex') || 0), text: _pasteCellText(c), n: list.length });
+      byKey.set(key, list);
+    }
+    for (const list of byKey.values()) {
+      list.sort((a, b) => (a.col - b.col) || (a.n - b.n));
+      rows.push(list.map(c => c.text));
+    }
+  }
+  rows = rows.filter(r => r.some(Boolean));
+  if (rows.length < 2) return null;
+  return rows.map(r => r.map(c => c.replace(/[\t"]/g, ' ').trim()).join('\t')).join('\n');
+}
+function handleImportPaste(e) {
+  const cd = e && e.clipboardData;
+  const tsv = cd ? htmlTableToTsv(cd.getData('text/html')) : null;
+  if (!tsv) return;   // the browser's own plain-text paste, read by parseLoosePaste if need be
+  e.preventDefault();
+  const ta = document.getElementById('import-text');
+  const a = ta.selectionStart || 0, b = ta.selectionEnd || 0;
+  ta.value = ta.value.slice(0, a) + tsv + ta.value.slice(b);
+  previewImport();
+}
+
+// Plain text with no usable columns - the page's grid came out one cell per
+// line, or the paste went through something that dropped the HTML. Positions
+// are found by what is true at every broker however the page is laid out:
+// quantity x price = market value, and quantity x average cost = cost basis.
+//  - A record starts at a ticker-shaped token (AAPL, BRK.B, SPAXX**) and runs
+//    until a word that isn't a number once its numbers have begun. Of several
+//    ticker-shaped words before the numbers (Robinhood puts the name first:
+//    "NVIDIA", then "NVDA"), a known symbol wins, then the shortest.
+//  - The quantity is the number that, times another, makes a third: it shows
+//    up in both the price/value and the cost/basis triples, it carries no "$",
+//    and of two such triples the one a signed gain separates (value - cost =
+//    gain) tells value from cost; failing that, price comes first on the page.
+//  - Cash rows (Cash & Cash Investments, SPAXX**, Cash) become CASH.
+// Bank pages are lists of accounts with balances: "Everyday Checking ...1234
+// $1,234.56". Those come back as `accounts`, for the cash line.
+const _LOOSE_STOP = new Set(['USD', 'ETF', 'ETFS', 'ETN', 'NA', 'BUY', 'SELL', 'TRADE', 'DRIP', 'MARGIN', 'TOTAL', 'TOTALS',
+  'NEW', 'OPEN', 'CLOSED', 'HOLD', 'LONG', 'SHORT', 'CALL', 'PUT', 'YES', 'NO', 'ALL', 'MORE', 'VIEW', 'EDIT', 'MENU',
+  'FUND', 'FUNDS', 'STOCK', 'STOCKS', 'BOND', 'BONDS', 'EQUITY', 'EQUITIES', 'OPTION', 'OPTIONS', 'INC', 'CORP', 'CO',
+  'LLC', 'LTD', 'PLC', 'SYMBOL', 'NAME', 'QTY', 'QUANTITY', 'SHARES', 'PRICE', 'VALUE', 'COST', 'BASIS', 'GAIN', 'LOSS',
+  'CHANGE', 'DAY', 'LAST', 'ACCOUNT', 'TYPE', 'IRA', 'ROTH', 'HSA', 'CD', 'APY', 'APR', 'FDIC', 'SIPC', 'AM', 'PM', 'ET',
+  'EST', 'EDT', 'YTD', 'MTD', 'NAV', 'DIV', 'EPS', 'PE', 'OK', 'ID', 'LEARN', 'HELP', 'SORT', 'FILTER', 'SHOW', 'HIDE']);
+const _LOOSE_TICKER = /^[A-Z][A-Z0-9]{0,5}(?:[.\/\-][A-Z0-9]{1,2})?(\*\*)?$/;
+const _LOOSE_BLANK = /^(?:[\u2014\u2013\-]{1,2}|n\/a|na|none)$/i;
+const _LOOSE_NUM = /[+\-\u2212]?\s?\(?\s?[+\-\u2212]?\$?\s?\d[\d,]*(?:\.\d+)?\s?\)?\s?%?/g;
+function _looseNumbers(tok) {
+  // A token that is only numbers (and $, %, signs, parentheses, a unit word).
+  const rest = tok.replace(_LOOSE_NUM, ' ').replace(/\b(shares?|sh|usd|units?)\b/gi, ' ');
+  if (/[A-Za-z]/.test(rest) || /\d{1,2}\/\d{1,2}\/\d{2,4}/.test(tok)) return null;
+  // A masked account number (••••1234, ...1234) is not an amount.
+  if (/^[.•*xX]{2,}\s?\d+$/.test(tok.trim())) return [];
+  // A range (52-week $164.08 - $260.10) is numbers, but none of the ones wanted.
+  if (/\d\s+[\-\u2013\u2014]\s+[+\-]?\$?\d/.test(tok)) return [];
+  const out = [];
+  for (const m of tok.match(_LOOSE_NUM) || []) {
+    const pct = /%\s*$/.test(m), dollar = m.includes('$');
+    const lead = m.replace(/\d[\s\S]*$/, '');
+    // "(12.34)" is negative; "(+0.41%)" is only in brackets.
+    const neg = /[\-\u2212]/.test(lead) || (!/\+/.test(lead) && /\(/.test(lead) && /\)/.test(m));
+    const v = parseFloat(m.replace(/[^\d.]/g, ''));
+    if (isFinite(v)) out.push({ v: neg ? -v : v, abs: v, pct, dollar, signed: /[+\-\u2212(]/.test(lead), cents: /\.\d\d\s?\)?\s?$/.test(m) });
+  }
+  return out.length ? out : null;
+}
+function _looseSolve(nums) {
+  const N = nums.filter(n => !n.pct);
+  const close = (a, b) => Math.abs(a - b) <= Math.max(0.006 * Math.abs(b), 0.011);
+  const anyDollar = N.some(n => n.dollar);
+  const triples = [];
+  for (let i = 0; i < N.length; i++) {
+    if (anyDollar && N[i].dollar) continue;           // a quantity has no "$"
+    for (let j = 0; j < N.length; j++) for (let k = 0; k < N.length; k++) {
+      if (i === j || j === k || i === k || !N[i].abs || !N[j].abs || !N[k].abs) continue;
+      // A price, cost or value is never written with a sign; a change or gain
+      // is (3 shares x a −$150 loss = $450 is no cost basis).
+      if (N[j].signed || N[k].signed) continue;
+      if (close(N[i].abs * N[j].abs, N[k].abs)) triples.push({ q: i, p: j, v: k });
+    }
+  }
+  if (triples.length === 0) {
+    // A lone number is a share count only if nothing says it's a price: a "$",
+    // or a change beside it (a watchlist is a ticker, a price and a percentage).
+    const plain = N.filter(n => n.abs > 0);
+    return plain.length === 1 && nums.length === 1 && !plain[0].dollar ? { shares: plain[0].v, cost: 0 } : null;
+  }
+  // The quantity: in the most triples, and with the largest totals. Where the
+  // page prints no "$", 260.00 x 10 reads both ways round; the one written to
+  // the cent is the price.
+  const byQ = new Map();
+  for (const t of triples) (byQ.get(t.q) || byQ.set(t.q, []).get(t.q)).push(t);
+  const [q, ts] = [...byQ.entries()].sort((a, b) => b[1].length - a[1].length
+    || Math.max(...b[1].map(t => N[t.v].abs)) - Math.max(...a[1].map(t => N[t.v].abs))
+    || N[a[0]].cents - N[b[0]].cents)[0];
+  // Two biggest distinct totals: market value and cost basis (a day-change
+  // triple is far smaller).
+  const seen = new Set();
+  const top = ts.sort((a, b) => N[b.v].abs - N[a.v].abs).filter(t => !seen.has(t.v) && seen.add(t.v)).slice(0, 2);
+  // A cost basis is within a few times the value; shares x the day's change isn't.
+  if (top.length === 2 && N[top[1].v].abs < 0.15 * N[top[0].v].abs) top.pop();
+  const shares = N[q].v;
+  const gains = N.filter(n => n.signed);
+  if (top.length === 2) {
+    const [a, b] = top;
+    const sep = (x, y) => gains.some(g => close(N[x.v].abs - N[y.v].abs, g.v));
+    let cost;
+    if (sep(a, b)) cost = b; else if (sep(b, a)) cost = a;
+    else cost = a.p < b.p ? b : a;                     // price comes first on the page
+    return { shares, cost: N[cost.p].abs };
+  }
+  // One triple: value. A cost basis that value - gain makes: as a total
+  // (Schwab shows only that), or per share (q x c = value - gain).
+  const v = N[top[0].v].abs;
+  for (const g of gains) for (let c = 0; c < N.length; c++) {
+    if (c === q || c === top[0].v || !N[c].abs || N[c].pct || N[c] === g) continue;
+    if (close(N[c].abs, v - g.v)) return { shares, cost: N[c].abs / N[q].abs };
+  }
+  for (const g of gains) for (let c = 0; c < N.length; c++) {
+    if (c === q || c === top[0].p || !N[c].abs || N[c].pct) continue;
+    if (close(N[q].abs * N[c].abs, v - g.v)) return { shares, cost: N[c].abs };
+  }
+  return { shares, cost: 0 };
+}
+function parseLoosePaste(text, keepTickers) {
+  const toks = String(text || '').split(/\t|\r?\n| {2,}|\u00a0{2,}/).map(s => s.trim()).filter(Boolean);
+  const recs = [], leftOut = [];
+  let cur = null;
+  const isAnchor = t => _isCashRowLabel(t, keepTickers) || (_LOOSE_TICKER.test(t) && !_LOOSE_STOP.has(t.replace(/\*+$/, '')));
+  for (const t of toks) {
+    const nums = _looseNumbers(t);
+    if (nums) { if (cur) cur.nums.push(...nums); continue; }
+    if (_LOOSE_BLANK.test(t)) continue;
+    if (cur && cur.nums.length === 0) { cur.labels.push(t); continue; }
+    cur = null;
+    if (/^[A-Z]{1,6}\s/.test(t) && t.length <= 60 && _OPTION_TEXT.test(t)) { leftOut.push({ why: 'option', label: t }); continue; }
+    if (isAnchor(t)) { cur = { labels: [t], nums: [] }; recs.push(cur); }
+  }
+  const positions = [], accounts = [];
+  for (const r of recs) {
+    // A name runs a line or three; more means the page came out column by
+    // column (a grid with a pinned symbol column, copied as text), and its
+    // numbers belong to other rows. Nothing is better than a wrong position.
+    // The same goes for a long run of numbers (and _looseSolve is cubic in them).
+    if (!r.nums.length || r.labels.length > 4 || r.nums.length > 40) continue;
+    if (r.labels.slice(1).some(l => _OPTION_TEXT.test(l))) { leftOut.push({ why: 'option', label: r.labels.join(' ') }); continue; }
+    const cashLabel = r.labels.find(l => _isCashRowLabel(l, keepTickers));
+    if (cashLabel) {
+      // Not the $1.00 price, nor the day's change: a zero, or a signed number
+      // (unless every number is, as a margin debit's is).
+      const N = r.nums.filter(n => !n.pct && n.abs > 0);
+      const one = N.length > 1 ? N.find(n => n.abs === 1) : null;
+      const rest = N.filter(n => n !== one);
+      const pool = rest.some(n => !n.signed) ? rest.filter(n => !n.signed) : rest;
+      const amt = pool.find(n => n.dollar) || pool[0];
+      if (amt) positions.push(_cashRow(amt.v, cashLabel));
+      continue;
+    }
+    const tickers = r.labels.filter(l => _LOOSE_TICKER.test(l) && !_LOOSE_STOP.has(l));
+    if (!tickers.length) continue;
+    const known = tickers.find(t => Object.prototype.hasOwnProperty.call(STOCK_NAMES, t));
+    const raw = known || tickers.slice().sort((a, b) => a.length - b.length)[0];
+    const solved = _looseSolve(r.nums);
+    if (!solved || !solved.shares) continue;
+    const { symbol, mappedFrom } = resolveSymbolInput(raw, keepTickers);
+    if (!symbol || _symbolTooLong(symbol)) continue;
+    positions.push({ symbol, shares: solved.shares, costBasis: solved.cost, purchaseDate: '', lastPrice: null,
+      mappedFrom, note: '', currency: null });
+  }
+  // Bank accounts: a name with checking/savings in it, then the first dollar
+  // amount after it. Cards are money owed and are listed apart.
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (t.length > 80 || _looseNumbers(t) || /\*\*/.test(t)) continue;   // SPAXX** is a broker's cash
+    const isCard = /\b(credit card|visa|mastercard|amex|card)\b/i.test(t) && !/\bdebit\b/i.test(t);
+    const isAcct = /\b(checking|savings|money market|share draft|certificate|cd)\b/i.test(t) && !/^(open|view|transfer)\b/i.test(t);
+    if (!isCard && !isAcct) continue;
+    for (let j = i + 1; j < Math.min(toks.length, i + 6); j++) {
+      const n = _looseNumbers(toks[j]);
+      const amt = n && n.find(x => x.dollar && !x.pct);
+      if (amt) { accounts.push({ name: t, amount: amt.v, card: isCard && !isAcct }); i = j; break; }
+    }
+  }
+  positions.accounts = _dropAccountTotals(accounts);
+  positions.leftOut = leftOut;
+  return positions;
+}
+
+// A bank page also prints subtotals ("Total savings $5,000.00", "Checking and
+// savings $6,234.56"), and counting one would count its accounts twice. Going by
+// the word "total" would lose Chase Total Checking, an account; so a line goes
+// only if it has no account number and equals the accounts next to it, summed.
+function _dropAccountTotals(accounts) {
+  const kept = accounts.slice();
+  const isSum = i => {
+    const a = kept[i];
+    if (a.card || /\d{3,}/.test(a.name)) return false;
+    const least = /\btotal\b|\band\b|&|\baccounts\b/i.test(a.name) ? 1 : 2;
+    for (const step of [-1, 1]) {
+      let sum = 0, n = 0;
+      for (let j = i + step; j >= 0 && j < kept.length; j += step) {
+        if (kept[j].card) continue;
+        sum += kept[j].amount; n++;
+        if (n >= least && Math.abs(sum - a.amount) < 0.005) return true;
+      }
+    }
+    return false;
+  };
+  for (let i = 0; i < kept.length; i++) if (isSum(i)) { kept.splice(i, 1); i--; }
+  return kept;
+}
+
+// What a pasted or dropped text holds: a file's columns, a bank export, or -
+// when neither reads cleanly - a page copied out of a brokerage or bank
+// website (parseLoosePaste). A website paste is plain text with tabs or no
+// delimiter at all. Columns under a recognised header are always trusted over
+// the loose reader, unless the rows don't fit that header.
 function parseImportData(text) {
-  const lines = splitCsvRecords(text).map(l => l.trim()).filter(l => l.length > 0);
+  const structured = _parseColumns(text);
+  if (structured.bank) return structured;
+  if (structured.length > 0 && structured._debug && !structured._ragged && !/\t/.test(text)) return structured;
+  const loose = parseLoosePaste(text, _importKeepTickers);
+  // A bank page (accounts with balances, no holdings) can still hold a word
+  // like "Cash accounts" that reads as a cash row: the accounts win.
+  const bankPage = loose.accounts.some(a => !a.card) && loose.every(p => isCashSymbol(p.symbol))
+    && (!structured._debug || structured.every(p => isCashSymbol(p.symbol)));
+  if (!bankPage && loose.length > 0 && (structured.length === 0 || structured._ragged || (!structured._debug && loose.length > structured.length))) {
+    loose._debug = null; loose._loose = true;
+    return loose;
+  }
+  if ((structured.length === 0 || bankPage) && loose.accounts.length > 0) {
+    const cash = Math.round(loose.accounts.filter(a => !a.card).reduce((t, a) => t + a.amount, 0) * 100) / 100;
+    const out = [{ symbol: CASH_SYMBOL, shares: cash || null, costBasis: 0, purchaseDate: '', lastPrice: null,
+      mappedFrom: null, note: '', currency: null }];
+    out.bank = { bank: null, card: false, count: 0, from: '', to: '', net: 0, balance: cash || null,
+      balanceDate: '', balanceFrom: '', accounts: loose.accounts };
+    return out;
+  }
+  if (structured.length === 0 && !(structured.leftOut || []).length) structured.leftOut = loose.leftOut;
+  return structured;
+}
+// The cost basis assumptions an import is about to make, found by running it on
+// copies of the rows.
+function _basisNotesHtml(list) {
+  const rows = new Map(portfolio.map(p => [p.symbol, { ...p }]));
+  const whys = [];
+  for (const p of list) {
+    const row = rows.get(p.symbol);
+    if (row) { const why = mergeLot(row, p.shares, p.costBasis); if (why) whys.push(why); }
+    else rows.set(p.symbol, { symbol: p.symbol, shares: p.shares, costBasis: p.costBasis });
+  }
+  if (!whys.length) return '';
+  return `<div style="margin-bottom:8px;padding:6px 8px;border:1px solid #455;border-radius:3px;color:#9cc;font-size:11px;line-height:1.5;"><strong>Cost basis</strong><br>`
+    + whys.slice(0, 5).map(esc).join('<br>') + (whys.length > 5 ? '<br>and ' + (whys.length - 5) + ' more like it' : '') + '</div>';
+}
+// What an import left out, and why, for the preview ('' when nothing was).
+function _leftOutHtml(list) {
+  if (!list || !list.length) return '';
+  const part = (why, one, many, tail) => {
+    const names = list.filter(x => x.why === why).map(x => x.label);
+    if (!names.length) return '';
+    const shown = names.slice(0, 5).map(n => esc(n.length > 42 ? n.slice(0, 41) + '\u2026' : n)).join(', ');
+    return `<div>${names.length} ${names.length === 1 ? one : many}: ${shown}${names.length > 5 ? ', and ' + (names.length - 5) + ' more' : ''}. ${tail}</div>`;
+  };
+  return `<div style="margin-bottom:8px;padding:6px 8px;border:1px solid #a63;border-radius:3px;color:#fb7;font-size:11px;line-height:1.5;"><strong>Left out of this import</strong>`
+    + part('option', 'option', 'options', 'Options aren\u2019t tracked here, so their value won\u2019t be in your totals.')
+    + part('ticker', 'row without a usable ticker', 'rows without a usable ticker', 'You can add them by hand if they have one.')
+    + part('quantity', 'row without a share count', 'rows without a share count', 'Add them by hand if you still hold them.')
+    + '</div>';
+}
+function _parseColumns(text) {
+  let lines = splitCsvRecords(text).filter(l => l.trim().length > 0);
   if (lines.length === 0) return [];
   const delim = _detectDelimiter(lines);
+  // In a table copied off a page a blank first cell (a checkbox or menu column)
+  // is a leading tab; trimming it would shift the row one column left.
+  lines = lines.map(l => delim === '\t' ? l.replace(/^[ \r]+|[ \r]+$/g, '') : l.trim());
   // A semicolon file is European Excel, where the comma is the decimal mark.
   const decComma = delim === ';';
   const num = (v) => parseNumber(v, decComma);
 
   // Scan first several lines for the header row (some brokers have metadata rows before headers)
-  let symIdx = -1, sharesIdx = -1, costIdx = -1, totalCostIdx = -1, dateIdx = -1, typeIdx = -1, priceIdx = -1, notesIdx = -1, currencyIdx = -1;
+  let symIdx = -1, sharesIdx = -1, costIdx = -1, totalCostIdx = -1, dateIdx = -1, typeIdx = -1, priceIdx = -1, notesIdx = -1, currencyIdx = -1, valueIdx = -1;
   let startLine = 0;
   let headerFound = false;
   let _debugHeader = null; // for preview diagnostics
@@ -3850,11 +4644,24 @@ function parseImportData(text) {
     const row = parseCSVLine(lines[h], delim);
     const detected = detectColumns(row);
     if (detected.symIdx >= 0 && detected.sharesIdx >= 0) {
-      ({ symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx, notesIdx, currencyIdx } = detected);
+      ({ symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx, notesIdx, currencyIdx, valueIdx } = detected);
       startLine = h + 1;
       headerFound = true;
       _debugHeader = { line: h, raw: lines[h], cols: row, symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx };
       break;
+    }
+  }
+
+  // No positions header: it may be a bank account's transactions, which come
+  // in as one CASH line (see parseBankExport). Checked before the headerless
+  // fallback below, which would read a Wells Fargo file's dates as tickers.
+  if (!headerFound) {
+    const bank = parseBankExport(lines, delim, num);
+    if (bank) {
+      const out = [{ symbol: CASH_SYMBOL, shares: bank.balance != null ? bank.balance : null, costBasis: 0,
+        purchaseDate: '', lastPrice: null, mappedFrom: null, note: '', currency: null }];
+      out.bank = bank;
+      return out;
     }
   }
 
@@ -3871,22 +4678,71 @@ function parseImportData(text) {
   }
 
   const positions = [];
+  const leftOut = positions.leftOut = [];   // rows with a holding in them that can't come in; the preview lists them
+  let inHistory = false;
   for (let i = startLine; i < lines.length; i++) {
     const line = lines[i];
     // Skip footer/disclaimer rows (Fidelity, Schwab, Vanguard append these)
-    if (/^(disclaimer|the data|brokerage|end of|total|cash|account total)/i.test(line)) continue;
+    if (/^(disclaimer|the data|brokerage|end of|total|account total)/i.test(line.trim())) continue;
     // Skip lines that look like section separators or empty-ish
     if (/^[-=,\s]+$/.test(line)) continue;
     const cols = parseCSVLine(line, delim);
     if (cols.length <= Math.max(symIdx, sharesIdx)) continue;
 
+    // A second table (another account, another section) with its own header,
+    // whose columns may be in a different order.
+    if (headerFound && !cols.some(c => isFinite(num(c)))) {
+      const again = detectColumns(cols);
+      if (again.symIdx >= 0 && again.sharesIdx >= 0) {
+        // Vanguard puts the account's trade history under its positions. Those
+        // trades are already in the positions; reading both counts them twice.
+        const isHistory = c => c.some(h => /transaction|trade date|settle|activity date/i.test(h));
+        inHistory = isHistory(cols) && !isHistory(_debugHeader.cols);
+        ({ symIdx, sharesIdx, costIdx, totalCostIdx, dateIdx, typeIdx, priceIdx, notesIdx, currencyIdx, valueIdx } = again);
+        continue;
+      }
+    }
+    if (inHistory) continue;
+
+    // The account's cash, in whatever words the broker uses for it.
+    if (headerFound && _isCashRowLabel(cols[symIdx], _importKeepTickers)) {
+      let amt = num(cols[sharesIdx]);
+      if (!isFinite(amt) || amt === 0) amt = valueIdx >= 0 ? num(cols[valueIdx]) : NaN;
+      if (isFinite(amt) && amt !== 0) {
+        positions.push(_cashRow(amt, String(cols[symIdx]).trim()));
+      }
+      continue;
+    }
+
     // Crypto/commodity shorthand maps to the asset unless the user ticked "keep
     // the tickers as written" in the preview (see resolveSymbolInput).
-    const { symbol, mappedFrom } = resolveSymbolInput(cols[symIdx], _importKeepTickers);
-    if (!symbol || symbol.length > 10) continue;
+    if (headerFound) {
+      const option = _optionRowLabel(cols, symIdx, typeIdx, notesIdx);
+      if (option) { leftOut.push({ why: 'option', label: option }); continue; }
+    }
+    const { symbol, mappedFrom } = resolveSymbolInput(_symbolCell(cols[symIdx]), _importKeepTickers);
+    if (!symbol || _symbolTooLong(symbol)) {
+      const n = num(cols[sharesIdx]);
+      const label = String(cols[symIdx]).trim() || cols.find((c, k) => k !== sharesIdx && /[A-Za-z]{2}/.test(c));
+      if (headerFound && isFinite(n) && n !== 0 && label && !cols.some(c => /^(sub|grand |account )?totals?\b/i.test(String(c).trim()))) {
+        leftOut.push({ why: 'ticker', label });
+      }
+      continue;
+    }
+    // Without a header, a line of page text ("$1,875.00" split at its comma)
+    // can look like Symbol,Shares; a symbol always has a letter in it.
+    if (!headerFound && !/[A-Z]/.test(symbol)) continue;
 
     let shares = num(cols[sharesIdx]);
-    if (isNaN(shares) || shares === 0) continue;
+    if (isNaN(shares) || shares === 0) {
+      // A ticker with no quantity beside it. Not in a trade history, where a
+      // dividend or fee row names a ticker and rightly has none.
+      const kind = typeIdx >= 0 ? String(cols[typeIdx] || '').trim() : '';
+      if (headerFound && isNaN(shares) && _LOOSE_TICKER.test(symbol) && /^$|^(cash|margin|long|short|stock|equity|etf)\b/i.test(kind)) {
+        leftOut.push({ why: 'quantity', label: symbol });
+      }
+      continue;
+    }
 
     // Detect short/sold lots from the type, side or transaction-code column.
     // Brokers spell it several ways, and a transaction export uses the past
@@ -3943,17 +4799,88 @@ function parseImportData(text) {
     positions.push({ symbol, shares, costBasis, purchaseDate, lastPrice, mappedFrom, note, currency });
   }
   positions._debug = _debugHeader;
+  // A table copied off a web page as plain text: a cell holding two lines
+  // (symbol, then name) splits its row, so rows come out shorter than the
+  // header. Then these columns can't be trusted, and the loose reader decides.
+  if (headerFound && delim === '\t') {
+    const want = parseCSVLine(lines[startLine - 1], delim).length;
+    const data = lines.slice(startLine);
+    const short = data.filter(l => parseCSVLine(l, delim).length < want - 1).length;
+    if (data.length && short / data.length > 0.3) positions._ragged = true;
+  }
   return positions;
 }
+// A symbol cell that also holds the name ("AAPL Apple Inc", from a pasted
+// web table): the ticker is its first word.
+function _symbolCell(raw) {
+  const s = String(raw == null ? '' : raw).trim().replace(/^(BRK|BF)\s+([AB])(?=\s|$)/, '$1.$2');
+  const m = /^([A-Z][A-Z0-9]{0,5}(?:[.\/\-][A-Z0-9]{1,3})?)\s+(\S.*)$/.exec(s);
+  if (!m || /^[A-Z]$/.test(m[2])) return s;      // "BRK B" is one ticker
+  return _OPTION_TEXT.test(m[2]) ? '' : m[1];    // "AAPL 01/15/2027 200.00 C" isn't shares of AAPL
+}
+// The name of the option contract a row holds, or null if it isn't one. Its
+// "2" is two contracts, not two shares, wherever the broker says so: in the
+// symbol cell, as an OCC code (AAPL270115C00200000, Fidelity's -AAPL270115C200),
+// in the description ("AAPL 1/15/2027 Call $200.00", beside a plain AAPL in
+// Robinhood's history), or by Robinhood's trade codes.
+function _optionRowLabel(cols, symIdx, typeIdx, notesIdx) {
+  const sym = String(cols[symIdx] || '').trim();
+  const described = cols.find((c, k) => k !== symIdx && k !== notesIdx
+    && (/\b(call|put)\b/i.test(c) && /\$\s?\d/.test(c) || /^(call|put)\s+\S/i.test(c)));
+  const m = /^[A-Z][A-Z.\/]{0,5}\s+(\S.*)$/.exec(sym);
+  if ((m && _OPTION_TEXT.test(m[1])) || /^-?[A-Z.]{1,6}\s*\d{6}[CP]\d+(\.\d+)?$/.test(sym)) return sym;
+  if (described) return described.trim();
+  return typeIdx >= 0 && /^(bto|stc|sto|btc)$/i.test(String(cols[typeIdx]).trim()) ? sym + ' option' : null;
+}
+// The words after a ticker that make it an option contract.
+const _OPTION_TEXT = /\b(calls?|puts?)\b|\d{1,2}\/\d{1,2}\/\d{2,4}|\d\s*[CP]$|\b\d{6}[CP]\d/i;
 
 function previewImport() {
-  const text = document.getElementById('import-text').value.trim();
+  // Not trimmed: a leading tab is a blank first column (see _parseColumns).
+  const text = document.getElementById('import-text').value;
   const previewEl = document.getElementById('import-preview');
   if (!text) { previewEl.innerHTML = '<em>No data to preview.</em>'; return; }
 
   pendingImport = parseImportData(text);
   if (pendingImport.length === 0) {
-    previewEl.innerHTML = '<em>Could not parse any positions. Check format.</em>';
+    if ((pendingImport.leftOut || []).length) {
+      previewEl.innerHTML = _leftOutHtml(pendingImport.leftOut) + '<em>There is nothing else in it to import.</em>';
+      return;
+    }
+    previewEl.innerHTML = '<em>Could not read any positions.</em><div style="margin-top:6px;color:#999;font-size:11px;line-height:1.5;">'
+      + 'From a website: select the positions table itself and paste it straight in here (the page\u2019s table comes along with it). '
+      + 'Some grids copy one column at a time as plain text, which can\u2019t be put back together; the broker\u2019s CSV download always works.</div>';
+    return;
+  }
+  // Cash already in the portfolio: offer to replace it rather than add to it -
+  // importing this month's bank balance on top of last month's would count it twice.
+  const curCash = portfolio.find(p => isCashSymbol(p.symbol));
+  const replaceBox = (curCash && pendingImport.some(p => isCashSymbol(p.symbol)))
+    ? `<label style="cursor:pointer;color:#ccc;text-transform:none;letter-spacing:0;font-size:11px;display:block;margin-top:6px;">`
+      + `<input type="checkbox"${pendingImport.cashReplace ? ' checked' : ''} onchange="pendingImport.cashReplace=this.checked" style="vertical-align:middle;" /> `
+      + `Replace your current cash (${esc(fmtDollar(curCash.shares))}) instead of adding to it</label>`
+    : '';
+  if (pendingImport.bank) {
+    const b = pendingImport.bank;
+    const amt = pendingImport[0].shares;
+    const span = b.from && b.to ? (b.from === b.to ? ' on ' + esc(b.from) : ', ' + esc(b.from) + ' to ' + esc(b.to)) : '';
+    const head = b.accounts
+      ? `<strong>Accounts on the pasted page</strong>:<br>` + b.accounts.map(a => esc(a.name) + ' &nbsp;' + esc(fmtDollar(a.amount))
+          + (a.card ? ' <span style="color:#999;">(a card: money owed, not counted)</span>' : '')).join('<br>') + '<br>'
+      : `<strong>${esc(b.bank || 'Bank')} ${b.card ? 'credit card' : 'account'} export</strong>: ${b.count} transaction${b.count === 1 ? '' : 's'}${span}`
+        + (b.count ? ` (net ${b.net >= 0 ? '+' : '\u2212'}${esc(fmtDollar(Math.abs(b.net)))})` : '') + `.<br>`;
+    previewEl.innerHTML = `<div style="line-height:1.6;font-size:12px;">` + head
+      + (b.accounts ? (amt != null ? `Their total comes in as a CASH line:` : `No checking or savings balance found. Enter the cash to add:`)
+        : b.card ? `A card\u2019s balance is money owed, not cash, so nothing is filled in. To count it, enter what you owe as a negative number:`
+        : b.balance != null
+        ? `Balance${b.balanceDate ? ' on ' + esc(b.balanceDate) : ''}, from ${esc(b.balanceFrom)}. It comes in as a CASH line:`
+        : `This file lists transactions but not the account\u2019s balance. Enter the balance to add it as a CASH line`
+          + (b.bank === 'Wells Fargo' ? ` (Wells Fargo cards download the same way: for a card, enter what you owe as a negative number)` : '') + ':')
+      + `<div style="margin-top:6px;"><label style="text-transform:none;letter-spacing:0;font-size:12px;display:inline;">Cash $ `
+      + `<input id="import-cash-amount" type="number" step="0.01" value="${amt != null ? escAttr(String(amt)) : ''}" placeholder="balance" `
+      + `oninput="pendingImport[0].shares=this.value===''?null:parseFloat(this.value);document.getElementById('import-cash-msg').textContent=''" `
+      + `style="width:130px;" /></label> <span id="import-cash-msg" style="color:#e55;"></span></div>`
+      + replaceBox + `</div>`;
     return;
   }
 
@@ -3974,7 +4901,7 @@ function previewImport() {
   // rendering a preview nobody could read anyway.
   for (const p of pendingImport.slice(0, PREVIEW_MAX_ROWS)) {
     const shortTag = p.shares < 0 ? ' <span style="color:#e55;font-size:10px;">SHORT</span>' : '';
-    const safeSym = esc(p.symbol || '');
+    const safeSym = esc(displaySymbol(p.symbol || ''));
     const safeDate = esc(p.purchaseDate || '—');
     const safeShares = Number(p.shares);
     const safeCost = p.costBasis ? '$' + fmtPrice(Number(p.costBasis)) : '—';
@@ -4003,11 +4930,22 @@ function previewImport() {
       + (_conv.length > 12 ? ', &hellip;' : '');
     // Goes ABOVE the table: the preview scrolls, and below it this was off-screen.
     _convNote = `<div style="margin-bottom:8px;padding:6px 8px;border:1px solid #654;border-radius:3px;color:#db8;font-size:11px;line-height:1.5;">`
-      + (_conv.length > 0 ? `Read as crypto, commodities or currencies: ${list}.<br>` : '')
+      + (_conv.length > 0 ? `Read as crypto, commodities, currencies or cash: ${list}.<br>` : '')
       + `<label style="cursor:pointer;color:#ccc;text-transform:none;letter-spacing:0;font-size:11px;display:inline;"><input type="checkbox" id="import-keep-tickers"${_importKeepTickers ? ' checked' : ''} `
       + `onchange="_importKeepTickers=this.checked;previewImport()" style="vertical-align:middle;" /> `
       + `These are stocks or ETFs &mdash; keep the tickers as written</label></div>`;
   }
+  if (pendingImport._loose) {
+    _convNote += `<div style="margin-bottom:8px;padding:6px 8px;border:1px solid #455;border-radius:3px;color:#9cc;font-size:11px;line-height:1.5;">`
+      + `Read from a pasted web page: each row\u2019s shares and cost were worked out from its numbers (shares \u00d7 price = value). Check them before importing.</div>`;
+  }
+  const cashFrom = [...new Set(pendingImport.filter(p => p.cashFrom && !p.mappedFrom).map(p => p.cashFrom))];
+  if (cashFrom.length > 0 || replaceBox) {
+    _convNote += `<div style="margin-bottom:8px;padding:6px 8px;border:1px solid #455;border-radius:3px;color:#9cc;font-size:11px;line-height:1.5;">`
+      + (cashFrom.length ? `Read as cash: ${cashFrom.slice(0, 6).map(esc).join(', ')}${cashFrom.length > 6 ? ', &hellip;' : ''}. They come in as one CASH line.` : '')
+      + replaceBox + `</div>`;
+  }
+  _convNote = _leftOutHtml(pendingImport.leftOut) + _basisNotesHtml(pendingImport) + _convNote;
   // Debug info: show detected column mappings — escape everything that came
   // from the uploaded CSV (header cells, raw line, and column labels).
   if (pendingImport._debug) {
@@ -4029,20 +4967,39 @@ function previewImport() {
 function executeImport() {
   if (pendingImport.length === 0) { previewImport(); }
   if (pendingImport.length === 0) return;
+  if (pendingImport.bank && !(Number.isFinite(pendingImport[0].shares) && pendingImport[0].shares !== 0)) {
+    const msg = document.getElementById('import-cash-msg');
+    if (msg) msg.textContent = 'Enter the balance first.';
+    const inp = document.getElementById('import-cash-amount');
+    if (inp && inp.focus) inp.focus();
+    return;
+  }
   pushUndo();
+  let cashReplaced = false;
+  // Counted now: closeImportModal empties pendingImport, so the status line
+  // read "Imported 0 position(s)" after every import.
+  const importedCount = pendingImport.length;
+  const leftOutCount = (pendingImport.leftOut || []).length;
+  const importedBank = pendingImport.bank ? (pendingImport.bank.accounts ? 'the pasted page' : (pendingImport.bank.bank || 'the bank') + '\u2019s export') : null;
 
   for (const pos of pendingImport) {
     const existing = portfolio.find(p => p.symbol === pos.symbol);
-    if (existing) {
+    if (existing && isCashSymbol(pos.symbol) && pendingImport.cashReplace && !cashReplaced) {
+      // The first cash row replaces; any more (several accounts) add to it.
+      existing.shares = pos.shares; existing.costBasis = 0;
+      cashReplaced = true;
+    } else if (existing) {
       // Shared lot-merge helper: same-side → weighted average; opposite-side
       // (partial/full close) → surviving side keeps its basis. See
       // mergedCostBasis for the full rationale, including the zombie-row case.
-      existing.costBasis = mergedCostBasis(existing.shares, existing.costBasis, pos.shares, pos.costBasis);
-      existing.shares = existing.shares + pos.shares;
+      mergeLot(existing, pos.shares, pos.costBasis);
       if (pos.purchaseDate && !existing.purchaseDate) existing.purchaseDate = pos.purchaseDate;
     } else {
       portfolio.push({ symbol: pos.symbol, shares: pos.shares, costBasis: pos.costBasis, purchaseDate: pos.purchaseDate });
     }
+    // A private company's price in the file is the only one there is.
+    const held = portfolio.find(p => p.symbol === pos.symbol);
+    if (isPrivateSymbol(pos.symbol) && pos.lastPrice && !held.priv) held.priv = { price: pos.lastPrice, date: _localDate() };
     errorSymbols.delete(pos.symbol);
     fetchedSummary.delete(pos.symbol);
     fetchedFundamentals.delete(pos.symbol);
@@ -4081,7 +5038,7 @@ function executeImport() {
   closeImportModal();
   renderTable();
   updateSummary();
-  setStatus(`Imported ${pendingImport.length} position(s). Fetching live data \u2014 this may take a moment for large portfolios...`, 'loading');
+  setStatus((importedBank ? `Imported the cash balance from ${importedBank}.` : `Imported ${importedCount} position(s)${leftOutCount ? ', left out ' + leftOutCount + ' row' + (leftOutCount === 1 ? '' : 's') : ''}.`) + ` Fetching live data \u2014 this may take a moment for large portfolios...`, 'loading');
   refreshAll().catch(e => console.warn('refreshAll failed:', e)).then(() => syncWsSubscriptions());
 }
 
@@ -5503,7 +6460,7 @@ async function _fxFromEcb() {
 }
 // Make sure there's a rate for each of these codes; cheap when cached.
 async function fetchFxRates(codes) {
-  const want = [...new Set(codes)].filter(c => FX_SET.has(c));
+  const want = [...new Set(codes)].filter(c => FX_SET.has(c) && c !== 'USD');
   if (want.length === 0) return;
   const tasks = [];
   if (want.some(c => FX_KRAKEN[c])) tasks.push(_fxFromKraken());
@@ -5534,10 +6491,17 @@ function _fxCodesNeeded() {
 // Quotes for currency positions (JPYUSD=X): the dollar value of one unit.
 async function fetchFxQuotes(symbols) {
   const syms = symbols.filter(isCurrencySymbol);
-  await fetchFxRates([...syms.map(currencyCodeOf), ..._fxCodesNeeded()]);
+  await Promise.all([fetchFxRates([...syms.map(currencyCodeOf), ..._fxCodesNeeded()]), fetchPrivateMarks()]);
   const data = {};
   const srcs = new Set();
+  for (const pos of portfolio) {
+    const q = isPrivateSymbol(pos.symbol) && symbols.includes(pos.symbol) ? _privateQuote(pos) : null;
+    if (!q) continue;
+    data[pos.symbol] = q;
+    if (q._privKey && _privateMarks[PRIVATE_MARKET[pos.symbol]]) srcs.add('Hyperliquid');
+  }
   for (const sym of syms) {
+    if (isCashSymbol(sym)) { data[sym] = cashQuote(); continue; }
     const code = currencyCodeOf(sym), r = _fxRates[code];
     if (!r) continue;
     srcs.add(r.live ? 'Kraken' : 'ECB');
@@ -5555,7 +6519,13 @@ async function fetchFxQuotes(symbols) {
     };
     if (r.live) data[sym].tokenNote = null;
   }
-  return Object.keys(data).length > 0 ? { source: [...srcs].map(x => x === 'ECB' ? 'ECB rates' : 'Kraken').join(' + '), data } : null;
+  return Object.keys(data).length > 0 ? { source: [...srcs].map(x => x === 'ECB' ? 'ECB rates' : x).join(' + '), data } : null;   // cash alone has no source to credit
+}
+// A dollar is a dollar: the cash row's quote needs no source and never moves.
+function cashQuote() {
+  return { ...makeEmptyQuote(CASH_SYMBOL), name: 'US Dollar', price: 1, prevClose: 1, open: 1,
+    change: 0, changePct: 0, perfYTD: 0, perf6M: 0, perf1Y: 0, wk52High: 1, wk52Low: 1,
+    delayedBy: 0, _lastUpdate: Date.now() };
 }
 // Write fresh currency quotes over the rows (light ticks). True if any changed.
 function _applyFxQuotes(fx) {
@@ -5613,7 +6583,7 @@ async function refreshCurrenciesOnly() {
 // and 52-week range - one request for every currency in the portfolio.
 let _fxHistoryDone = false;
 async function fetchFxSupplemental(symbols) {
-  const codes = symbols.filter(isCurrencySymbol).map(currencyCodeOf);
+  const codes = symbols.filter(s => isCurrencySymbol(s) && !isCashSymbol(s)).map(currencyCodeOf);
   if (_fxHistoryDone || codes.length === 0) return;
   try {
     const start = new Date(Date.now() - 366 * 86400000).toISOString().slice(0, 10);
@@ -6443,7 +7413,7 @@ async function fetchOneSymbolNow(sym) {
     // If the global refresh already filled this in while we were queued, skip
     if (quoteData[sym] && quoteData[sym].price != null) return;
     try {
-      if (isCurrencySymbol(sym)) {
+      if (isCurrencySymbol(sym) || isPrivateSymbol(sym)) {
         const r = await fetchFxQuotes([sym]);
         if (r && r.data && r.data[sym]) _applyOneSymbolQuote(sym, r.data[sym]);
         return;
@@ -6829,7 +7799,7 @@ async function _refreshAll(signal) {
   const pCrypto = hasCrypto ? fetchCryptoQuotes(symbols) : Promise.resolve(null);
   // Exchange rates: priced currency positions, and the rates foreign listings
   // are converted at (positionFigures). Keyless, direct-CORS, ~100 ms.
-  const pFx = (symbols.some(isCurrencySymbol) || _fxCodesNeeded().length > 0)
+  const pFx = (symbols.some(s => isCurrencySymbol(s) || isPrivateSymbol(s)) || _fxCodesNeeded().length > 0)
     ? fetchFxQuotes(symbols).catch(() => null) : Promise.resolve(null);
   // Kraken's tokenized stocks are the one keyless, direct-CORS stock source left
   // (StockAnalysis, which used to sit here, restricted its CORS to localhost in
@@ -6879,7 +7849,7 @@ async function _refreshAll(signal) {
     const now = Date.now();
     const due = (s, ms) => now - (_yahooTriedAt.get(s) || 0) >= ms;
     for (const s of symbols) {
-      if (isCommoditySymbol(s) || isCurrencySymbol(s)) continue;
+      if (isCommoditySymbol(s) || isCurrencySymbol(s) || isPrivateSymbol(s)) continue;
       const direct = (kr && kr.data && kr.data[s]) || (cr && cr.data && cr.data[s]);
       let ask;
       if (isCryptoSymbol(s)) {
@@ -7749,11 +8719,11 @@ function fmtChange(chg, price) {
 // with them; a sub-cent rate like the yen's keeps fmtPrice's scaling.
 function fmtPx(sym, v) {
   if (v == null || isNaN(v)) return '—';
-  return (isCurrencySymbol(sym) && Math.abs(v) >= 0.01) ? _nf(4, 4).format(v) : fmtPrice(v);
+  return (isCurrencySymbol(sym) && !isCashSymbol(sym) && Math.abs(v) >= 0.01) ? _nf(4, 4).format(v) : fmtPrice(v);
 }
 function fmtChg(sym, chg, price) {
   if (chg == null || isNaN(chg)) return '—';
-  if (isCurrencySymbol(sym)) return Math.abs(price) >= 0.01 ? _nf(4, 4).format(chg) : fmtPrice(chg);
+  if (isCurrencySymbol(sym) && !isCashSymbol(sym)) return Math.abs(price) >= 0.01 ? _nf(4, 4).format(chg) : fmtPrice(chg);
   return fmtChange(chg, price);
 }
 function fmtDollar(n) {
@@ -7828,6 +8798,7 @@ function delayMarkHtml(q, sym) {
   if (!q) return '';
   // A token's price stands in for the stock's; say so the same way a delay is
   // said, with the reason in the tooltip. (It is live for the token, so no D.)
+  if (q.privNote) return `<sup class="delay-mark" tabindex="0" data-why="${escAttr(q.privNote)}">P</sup>`;
   if (q.tokenNote) return `<sup class="delay-mark" tabindex="0" data-why="${escAttr(q.tokenNote)}">T</sup>`;
   let mins = q.delayedBy, note = q.delayedNote;
   if (mins == null) {
@@ -7948,11 +8919,12 @@ function whyHtml(label, why, style) {
 }
 // The price cell of a row without a price: what it says, and why.
 function rowStatusHtml(sym, q, isError, short) {
+  if (isPrivateSymbol(sym)) return `<button class="priv-set" onclick="event.stopPropagation();openPrivatePopover('${escAttr(sym)}',this)">set price</button>`;
   const name = displaySymbol(sym);
   if (isError) {
     return whyHtml(short ? 'Unknown' : 'Unknown ticker', 'No price source recognises ' + name + '. '
       + (_hasStockKey() ? 'FinnHub / Alpaca returned nothing for it on two refreshes in a row' : 'Yahoo Finance said it has no data for this symbol')
-      + '. Check the spelling; a non-US listing needs its exchange suffix, such as VOD.L (London) or SHOP.TO (Toronto).', 'color:#e55');
+      + '. Check the spelling; a non-US listing needs its exchange suffix, such as VOD.L (London) or SHOP.TO (Toronto). A private company is entered as NAME.PVT.', 'color:#e55');
   }
   if (_isUnavailableNow(sym)) {
     return whyHtml('unavailable', _UNAVAILABLE_TIP + ' ' + _proxyStatusText(), 'color:#999');
@@ -7974,6 +8946,8 @@ function changeMissingHtml(sym, q) {
   let why = 'No previous close for ' + displaySymbol(sym) + ' yet, so there is no day change to show.';
   if (q && q.tokenNote && !q.prevClose) {
     why += ' A token-priced stock\u2019s previous close comes from Yahoo Finance through a free public proxy (or, for a busy token, its own price at the close). ' + _proxyStatusText();
+  } else if (isPrivateSymbol(sym)) {
+    why = displaySymbol(sym) + ' is a private company: with no daily close, there is no day change.';
   } else if (isCommoditySymbol(sym)) {
     why += ' It comes with the futures quote from Yahoo Finance. ' + _proxyStatusText();
   }
@@ -8016,8 +8990,8 @@ function getCellHtml(col, pos, q, computed) {
     case 'change': return `<td class="${cc(change)}">${change != null ? (change >= 0 ? '+' : '') + fmtChg(pos.symbol, change, price) : (price != null ? changeMissingHtml(pos.symbol, q) : '\u2014')}</td>`;
     case 'changePct': return `<td class="${cc(changePct)}">${changePct != null ? fmtPct(changePct) : '\u2014'}</td>`;
     case 'afterHours': return `<td>${ahDisplay}</td>`;
-    case 'shares': return `<td><div class="num-wrap"><input class="cell-input" type="number" value="${pos.shares}" onchange="updateShares('${sym}', this.value)" /><div class="num-spin"><button onclick="stepInput(this,1,'${sym}','shares')">&#9650;</button><button onclick="stepInput(this,-1,'${sym}','shares')">&#9660;</button></div></div></td>`;
-    case 'costBasis': return `<td><div class="num-wrap"><input class="cell-input" type="number" step="0.01" value="${pos.costBasis || ''}" onchange="updateCost('${sym}', this.value)" placeholder="\u2014" /><div class="num-spin"><button onclick="stepInput(this,0.01,'${sym}','cost')">&#9650;</button><button onclick="stepInput(this,-0.01,'${sym}','cost')">&#9660;</button></div></div></td>`;
+    case 'shares': return `<td><div class="num-wrap"><input class="cell-input" type="number"${_numFieldWidth(pos.shares)} value="${pos.shares}" onchange="updateShares('${sym}', this.value)" /><div class="num-spin"><button onclick="stepInput(this,1,'${sym}','shares')">&#9650;</button><button onclick="stepInput(this,-1,'${sym}','shares')">&#9660;</button></div></div></td>`;
+    case 'costBasis': return `<td style="white-space:nowrap;">${basisMarkHtml(pos)}<div class="num-wrap"><input class="cell-input" type="number"${_numFieldWidth(pos.costBasis)} step="0.01" value="${pos.costBasis || ''}" onchange="updateCost('${sym}', this.value)" placeholder="\u2014" /><div class="num-spin"><button onclick="stepInput(this,0.01,'${sym}','cost')">&#9650;</button><button onclick="stepInput(this,-0.01,'${sym}','cost')">&#9660;</button></div></div></td>`;
     case 'date': return `<td><input class="cell-input" type="date" value="${escAttr(pos.purchaseDate || '')}" onchange="updateDate('${sym}', this.value)" style="width:110px;" /></td>`;
     case 'mktValue': return `<td>${mktValue != null ? fmtDollar(mktValue) : (price != null ? valueMissingHtml(q) : '\u2014')}</td>`;
     case 'dayPL': return `<td class="${cc(dayPL)}">${dayPL != null ? fmtDollar(dayPL) : '\u2014'}</td>`;
@@ -8247,6 +9221,7 @@ function _isEditingCell() {
 // landing while someone edits a share count) degrades to the in-place price
 // patch, which updates the same derived cells without touching the inputs.
 function renderTable(force) {
+  syncPrivateQuotes();
   if (!force && _isEditingCell()) {
     if (isMobileView()) updateMobileCardPrices();
     else updatePriceCells();
@@ -8555,7 +9530,7 @@ function _needsFundamentals(s) {
 }
 function _needsPerf(s) {
   const q = quoteData[s];
-  return !!(q && !errorSymbols.has(s) && !fetchedPerformance.has(s) && !isCryptoSymbol(s) && !isCurrencySymbol(s) &&
+  return !!(q && !errorSymbols.has(s) && !fetchedPerformance.has(s) && !isCryptoSymbol(s) && !isCurrencySymbol(s) && !isPrivateSymbol(s) &&
     (q.perfYTD == null || q.perf6M == null || q.perf1Y == null));
 }
 let _enrichInFlight = false;
@@ -8982,7 +9957,7 @@ function renderMobileCards() {
             <span class="mobile-card-name">${isError ? '<span class="error-text">Not found</span>' : esc(quoteName(pos.symbol, q))}</span>
           </div>
           <div class="mobile-card-row2">
-            <span>${pos.shares} ${isCurrencySymbol(pos.symbol) ? esc(currencyCodeOf(pos.symbol)) : 'shares'}${pos.costBasis ? ' @ ' + (_isUsdQuote(q) ? '$' : '') + fmtPrice(pos.costBasis) + (_isUsdQuote(q) ? '' : ' ' + esc(q.currency)) : ''}</span>
+            <span>${pos.shares} ${isCurrencySymbol(pos.symbol) ? esc(currencyCodeOf(pos.symbol)) : 'shares'}${pos.costBasis ? ' @ ' + (_isUsdQuote(q) ? '$' : '') + fmtPrice(pos.costBasis) + (_isUsdQuote(q) ? '' : ' ' + esc(q.currency)) + basisMarkHtml(pos) : ''}</span>
             <!-- Always emitted (empty when there's no AH value) so
                  updateMobileCardPrices can patch it without a full re-render.
                  The row is justify-content:space-between, so an empty span is
@@ -9028,10 +10003,11 @@ function renderMobileCards() {
           ${showItem('notes') ? `<div class="mobile-detail-item" data-col="notes"><span class="mobile-detail-label">Notes</span><span class="mobile-detail-value" style="color:#ff9">${esc(notes[pos.symbol] || '') || '\u2014'}</span></div>` : ''}
         </div>
         <div class="mobile-card-actions" onclick="event.stopPropagation()">
-          <div class="mobile-edit-group"><label>Qty</label><input type="number" value="${pos.shares}" onchange="updateShares('${sym}', this.value)" /></div>
-          <div class="mobile-edit-group"><label>Cost</label><input type="number" step="0.01" value="${pos.costBasis || ''}" placeholder="\u2014" onchange="updateCost('${sym}', this.value)" /></div>
+          <div class="mobile-edit-group"${_cardFieldWidth(pos.shares)}><label>Qty</label><input type="number" value="${pos.shares}" onchange="updateShares('${sym}', this.value)" /></div>
+          <div class="mobile-edit-group"${_cardFieldWidth(pos.costBasis)}><label>Cost</label><input type="number" step="0.01" value="${pos.costBasis || ''}" placeholder="\u2014" onchange="updateCost('${sym}', this.value)" /></div>
           <button class="mobile-delete-btn" onclick="removePosition('${sym}')" title="Remove">\u2715</button>
         </div>
+        ${isPrivateSymbol(pos.symbol) ? `<div class="mobile-card-actions" onclick="event.stopPropagation()" style="border-top:none; padding-top:0; margin-top:4px;"><button class="btn priv-card-btn" onclick="openPrivatePopover('${sym}',this)">Set price per share</button></div>` : ''}
         <div class="mobile-card-actions" onclick="event.stopPropagation()" style="border-top:none; padding-top:0; margin-top:4px;">
           <div class="mobile-edit-group"><label>Date</label><input type="date" value="${escAttr(pos.purchaseDate || '')}" onchange="updateDate('${sym}', this.value)" style="color-scheme:dark;" /></div>
           <div class="mobile-edit-group"><label>Note</label><input type="text" value="${noteVal}" onchange="updateNotes('${sym}', this.value)" placeholder="..." /></div>
@@ -9285,7 +10261,9 @@ function exportCSV() {
     const mktVal = orBlank(fig.mktValue), dayPL = orBlank(fig.dayPL), totalPL = orBlank(fig.totalPL), totalPLPct = orBlank(fig.totalPLPct);
     // Every field goes through csvField \u2014 symbols are sanitized on entry, but
     // names and notes are free text from data sources and the user.
-    rows.push([pos.symbol, quoteName(pos.symbol, q),
+    // A stock whose ticker doubles as shorthand (BTC the trust, CASH the bank)
+    // goes out as BTC.US, or importing this file would bring it back as the coin.
+    rows.push([_typedSymbol(pos.symbol), quoteName(pos.symbol, q),
       priceNum(price), priceNum(q.change), num(q.changePct),
       // Cost basis keeps ten significant digits, not a price's rounding: it is
       // the user's own data (often a weighted average, or a SHIB-sized
@@ -9327,6 +10305,16 @@ function openAlertPopover(symbol, el) {
   // Without the vertical clamp, a bell on one of the last rows opened the box
   // ~122px below the fold on a phone, putting Set and Clear out of reach - the
   // row and analyst menus already flip for exactly this reason.
+  _placePopover(pop, el);
+  // Auto-focus the "Above" input so Enter immediately saves
+  setTimeout(() => {
+    const inp = document.getElementById('alert-above');
+    if (inp) { inp.focus(); inp.select(); }
+  }, 0);
+  // Close on outside click
+  setTimeout(() => document.addEventListener('click', _closeAlertPopover, { once: true }), 0);
+}
+function _placePopover(pop, el) {
   const rect = el.getBoundingClientRect();
   pop.style.display = 'block';
   const pad = 4;
@@ -9341,16 +10329,65 @@ function openAlertPopover(symbol, el) {
   }
   pop.style.left = left + 'px';
   pop.style.top = top + 'px';
-  // Auto-focus the "Above" input so Enter immediately saves
-  setTimeout(() => {
-    const inp = document.getElementById('alert-above');
-    if (inp) { inp.focus(); inp.select(); }
-  }, 0);
-  // Close on outside click
-  setTimeout(() => document.addEventListener('click', _closeAlertPopover, { once: true }), 0);
 }
 function _closeAlertPopover() {
   document.getElementById('alert-popover').style.display = 'none';
+}
+
+// ==================== PRIVATE COMPANY PRICE ====================
+let _privatePopoverSym = null;
+function openPrivatePopover(symbol, el) {
+  const pos = portfolio.find(p => p.symbol === symbol);
+  if (!pos) return;
+  _closeAlertPopover(); _closeAnalystPopover(); _closeRowMenu();
+  _privatePopoverSym = symbol;
+  const $ = id => document.getElementById(id), pv = pos.priv || {};
+  $('private-sym').textContent = quoteName(symbol, null);
+  $('private-price').value = pv.price || pos.costBasis || '';
+  $('private-date').value = pv.date || _localDate();
+  $('private-live').checked = !!pv.live;
+  $('private-val').value = pv.val ? +pv.val.toPrecision(6) : '';
+  $('private-live-wrap').style.display = PRIVATE_MARKET[symbol] ? '' : 'none';
+  $('private-help').textContent = 'Use the latest funding round, 409A or tender price.';
+  $('private-help').classList.remove('warn');
+  _syncPrivateForm();
+  _placePopover($('private-popover'), el);
+  setTimeout(() => { $('private-price').focus(); $('private-price').select(); }, 0);
+  setTimeout(() => document.addEventListener('click', _closePrivatePopover, { once: true }), 0);
+}
+function _syncPrivateForm() {
+  document.getElementById('private-live-more').style.display = document.getElementById('private-live').checked ? '' : 'none';
+  // Ticking the box makes the form taller; keep its buttons on the screen.
+  const pop = document.getElementById('private-popover'), top = parseFloat(pop.style.top);
+  if (pop.style.display === 'block' && top + pop.offsetHeight > window.innerHeight - 4) {
+    pop.style.top = Math.max(4, window.innerHeight - pop.offsetHeight - 4) + 'px';
+  }
+}
+function _closePrivatePopover() { document.getElementById('private-popover').style.display = 'none'; }
+function savePrivatePrice() {
+  const $ = id => document.getElementById(id), symbol = _privatePopoverSym;
+  const pos = portfolio.find(p => p.symbol === symbol);
+  if (!pos) return;
+  const old = pos.priv || {}, live = !!PRIVATE_MARKET[symbol] && $('private-live').checked;
+  let val = live ? $('private-val').value : '';
+  // A new price with the old value left beside it would be measured from the
+  // wrong moment, unless the value was typed too.
+  const untouched = old.val && Number(val) === +old.val.toPrecision(6);
+  if (untouched) val = Number($('private-price').value) === old.price ? old.val : '';
+  const priv = _cleanPriv({ price: $('private-price').value, date: $('private-date').value, val, live });
+  if (!priv) {
+    $('private-help').textContent = 'Enter a price per share above zero.';
+    $('private-help').classList.add('warn');
+    $('private-price').focus();
+    return;
+  }
+  pushUndo();
+  pos.priv = priv;
+  savePortfolio();
+  _closePrivatePopover();
+  renderTable(true); updateSummary(); saveQuotes();
+  setStatus(displaySymbol(symbol) + ' set to $' + fmtPrice(priv.price) + ' a share' + (live ? ', moving with the market' : '') + ' (Ctrl+Z to undo)', 'live');
+  if (live) refreshCurrenciesOnly().catch(e => dbg('private price refresh failed:', e && e.message));
 }
 
 // ==================== ROW QUICK-ACTIONS MENU ====================
@@ -9370,6 +10407,12 @@ function openRowMenu(symbol, el, clientX, clientY) {
   _rowMenuAnchor = el;
   const pop = document.getElementById('row-menu');
   document.getElementById('row-menu-sym').textContent = displaySymbol(symbol);
+  document.getElementById('row-menu-price').style.display = isPrivateSymbol(symbol) ? '' : 'none';
+  // For a name nothing prices, which may be a company that isn't listed.
+  document.getElementById('row-menu-private').style.display = !(quoteData[symbol] && quoteData[symbol].price != null)
+    && !isNonStock(symbol) && isPrivateSymbol(symbol + PRIVATE_SUFFIX) ? '' : 'none';
+  const _tradeBtn = document.getElementById('row-menu-trade');
+  if (_tradeBtn) _tradeBtn.style.display = cashRow() && !isCashSymbol(symbol) ? '' : 'none';
   // Offered only on a row that shorthand turned into a coin or a future while a
   // listed security has the same ticker (see _listedTwin).
   const _twinBtn = document.getElementById('row-menu-stock');
@@ -9414,10 +10457,10 @@ function _closeRowMenu() {
 // this is the list of rows that get a one-click way back to the security. A
 // ticker that isn't on it can still be entered as TICKER.US.
 const SHORTHAND_ALSO_LISTED = new Set(['BTC', 'ETH', 'XRP', 'LTC', 'SUI', 'LINK', 'NEAR', 'BCH', 'ATOM', 'APT', 'ARB', 'VET', 'TRX', 'GOLD', 'CORN',
-  'JPY', 'HKD', 'INR', 'ILS', 'IDR']);
+  'JPY', 'HKD', 'INR', 'ILS', 'IDR', 'CASH', 'USD']);
 function _listedTwin(symbol) {
   for (const k of SHORTHAND_ALSO_LISTED) {
-    if ((CRYPTO_MAP[k] || COMMODITY_MAP[k] || (FX_SET.has(k) ? currencySymbol(k) : null)) === symbol) return portfolio.some(p => p.symbol === k) ? null : k;
+    if (_shorthandTarget(k) === symbol) return portfolio.some(p => p.symbol === k) ? null : k;
   }
   return null;
 }
@@ -9426,10 +10469,11 @@ function _rowMenuAct(action) {
   const anchor = _rowMenuAnchor;
   _closeRowMenu();
   if (!sym) return;
-  if (action === 'stock') {
-    const twin = _listedTwin(sym);
+  if (action === 'stock' || action === 'private') {
+    const twin = action === 'private' ? sym + PRIVATE_SUFFIX : _listedTwin(sym);
     const pos = portfolio.find(p => p.symbol === sym);
     if (!twin || !pos) return;
+    if (action === 'private' && portfolio.some(p => p.symbol === twin)) { setStatus(sym + ' is already here as a private company', 'error'); return; }
     pushUndo(); // undoable, like every other edit
     pos.symbol = twin;
     if (notes[sym] != null) { notes[twin] = notes[sym]; delete notes[sym]; saveNotes(); }
@@ -9438,14 +10482,24 @@ function _rowMenuAct(action) {
     savePortfolio();
     renderTable(true);
     updateSummary();
-    setStatus('Now tracking the stock/ETF ' + twin + ' (Ctrl+Z to undo)', 'loading');
+    setStatus(action === 'private' ? 'Now tracking ' + sym + ' as a private company (Ctrl+Z to undo)' : 'Now tracking the stock/ETF ' + twin + ' (Ctrl+Z to undo)', 'loading');
     fetchOneSymbolNow(twin);
     if (refreshInProgress) pendingRefreshAfter = true;
     refreshAll().catch(e => console.warn('refreshAll failed:', e)).then(() => syncWsSubscriptions());
     return;
   }
-  if (action === 'remove') {
+  if (action === 'trade') {
+    // Fills in the add form rather than being a second one: how many, and at
+    // what price, is typed there, with the effect on cash shown as you type.
+    document.getElementById('ticker-input').value = _typedSymbol(sym);
+    document.getElementById('use-cash').checked = true;
+    updateAddReadyState();
+    window.scrollTo(0, 0);
+    document.getElementById('shares-input').focus();
+  } else if (action === 'remove') {
     removePosition(sym); // undoable via Ctrl+Z
+  } else if (action === 'price') {
+    openPrivatePopover(sym, anchor || document.body);
   } else if (action === 'alert') {
     openAlertPopover(sym, anchor || document.body);
   } else if (action === 'copy') {
@@ -9896,12 +10950,19 @@ const ALLOC_CLASS_DEFS = [
   { key: 'crypto',    label: 'Crypto',      color: '#d95926' },
   { key: 'currency',  label: 'Currencies',  color: '#199e70' },
   { key: 'commodity', label: 'Commodities', color: '#c98500' },
+  // Told from the others by lightness, the one difference every kind of color
+  // vision sees (delta E 21 or more against each; checked 2026-12-23).
+  { key: 'private',   label: 'Private',     color: '#f0c8e0' },
+  // Neutral grey: cash isn't an asset class you're betting on, and grey stays
+  // apart from the four hues for every kind of color vision (it differs in
+  // saturation, not hue).
+  { key: 'cash',      label: 'Cash',        color: '#8a8f98' },
 ];
 function _renderAssetClasses(items, total, advancing, declining, extremes) {
   const el = document.getElementById('alloc-classes');
   if (!el) return;
   if (!total || items.length === 0) { el.innerHTML = ''; return; }
-  const byClass = { stock: 0, crypto: 0, commodity: 0, currency: 0 };
+  const byClass = { stock: 0, crypto: 0, commodity: 0, currency: 0, cash: 0, private: 0 };
   for (const it of items) {
     const k = assetClassOf(it.symbol);
     byClass[k] += it.value;
@@ -10387,7 +11448,7 @@ function renderAllocationChart() {
       if (fig.dayPL != null) {
         const d = fig.dayPL;
         dayPL += d; hasPL = true;
-        movers.push({ symbol: pos.symbol, dayPL: d });
+        if (!isCashSymbol(pos.symbol)) movers.push({ symbol: pos.symbol, dayPL: d });
         if (d > 0) advancing++; else if (d < 0) declining++;
       }
       // Same formula the table's P&L % column uses, so shorts get the correct
@@ -10480,7 +11541,7 @@ function renderAllocationChart() {
     const arc = pct * CIRC;
     const color = it.other ? '#5f5e5a' : ALLOC_COLORS[i % ALLOC_COLORS.length];
     const dash = Math.max(arc - GAP, 0.6).toFixed(2);
-    const label = it.other ? it.label : (isCommoditySymbol(it.symbol) ? commodityName(it.symbol) : (currencyCodeOf(it.symbol) || it.symbol));
+    const label = it.other ? it.label : (isCommoditySymbol(it.symbol) ? commodityName(it.symbol) : displaySymbol(it.symbol));
     const tip = (it.other ? it.syms : label) + ' · ' + dollar(it.value) + ' · ' + (pct * 100).toFixed(1) + '%';
     const data = `data-i="${i}" data-sym="${escAttr(it.symbol)}" data-tip="${escAttr(tip)}"`;
     segs += `<circle class="alloc-seg" ${data} cx="${c}" cy="${c}" r="${R}" fill="none" stroke="${color}" stroke-width="${W}" stroke-dasharray="${dash} ${CIRC.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"><title>${esc(tip)}</title></circle>`;
@@ -10669,6 +11730,8 @@ function sanitizePortfolio(list) {
     const shares = parseFloat(p.shares);
     const cost = parseFloat(p.costBasis);
     out.push({
+      ...(typeof p.basisWhy === 'string' && p.basisWhy ? { basisWhy: p.basisWhy.slice(0, 300) } : {}),
+      ...(isPrivateSymbol(symbol) && _cleanPriv(p.priv) ? { priv: _cleanPriv(p.priv) } : {}),
       symbol,
       shares: isFinite(shares) ? shares : 0,
       costBasis: isFinite(cost) ? cost : 0,
@@ -10990,10 +12053,10 @@ function sharePortfolio() {
     return;
   }
   const parts = portfolio.map(p => {
-    let s = p.symbol + ':' + p.shares;
-    if (p.costBasis) s += ':' + p.costBasis;
-    if (p.purchaseDate) s += ':' + p.purchaseDate;
-    return s;
+    // Trailing blanks are dropped, but not one with something after it: with no
+    // cost basis the date used to slide into its place, and was lost.
+    const pv = p.priv ? [p.priv.price, p.priv.date, p.priv.val || '', p.priv.live ? 1 : ''].join('~') : '';
+    return [p.symbol, p.shares, p.costBasis || '', p.purchaseDate || '', pv].join(':').replace(/:+$/, '');
   });
   const encoded = encodeURIComponent(parts.join(';'));
   // A share link is only meaningful from an http(s) deploy. Opened straight
@@ -11047,10 +12110,10 @@ function loadFromURL() {
   if (parts.length === 0 || parts.length > 99) return;
   const positions = [];
   for (const part of parts) {
-    const [rawSym, shares, cost, date] = part.split(':');
+    const [rawSym, shares, cost, date, privText] = part.split(':');
     if (!rawSym) continue;
     const symbol = normalizeSymbolInput(rawSym);
-    if (!symbol || symbol.length > 10) continue; // sanitize + length-limit
+    if (!symbol || _symbolTooLong(symbol)) continue; // sanitize + length-limit
     const sh = parseFloat(shares);
     if (!isFinite(sh) || sh === 0) continue; // skip malformed entries
     // Sanitize the date: must match YYYY-MM-DD or be empty. A raw value from
@@ -11062,11 +12125,14 @@ function loadFromURL() {
     if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date)) {
       safeDate = date.slice(0, 10);
     }
+    const [pvPrice, pvDate, pvVal, pvLive] = (privText || '').split('~');
+    const priv = isPrivateSymbol(symbol) ? _cleanPriv({ price: pvPrice, date: pvDate, val: pvVal, live: pvLive === '1' }) : null;
     positions.push({
       symbol: symbol,
       shares: sh,
       costBasis: parseFloat(cost) || 0,
       purchaseDate: safeDate,
+      ...(priv ? { priv } : {}),
     });
   }
   if (positions.length > 0 && confirm('Load ' + positions.length + ' shared position(s)? This will replace your current portfolio.')) {
@@ -11095,6 +12161,7 @@ function updateSummary() {
   }
   const totalPLPct = totalCostBasis > 0 ? (totalTotalPL / totalCostBasis) * 100 : 0;
 
+  updateUseCash();   // every change to the portfolio, and every new price, comes through here
   document.getElementById('total-value').textContent = fmtDollar(totalMktVal);
   const dayEl = document.getElementById('total-day-pl');
   dayEl.textContent = fmtDollar(totalDayPL);
@@ -12156,21 +13223,21 @@ const PERP_TIMEOUT = 3000;
 const PERP_TTL = 4000;
 const PERP_FAIL_THRESHOLD = 3;
 const PERP_COOLDOWN = 60000;
-let _perpMidsCache = null;                // { mids, t }
-let _perpMidsLoading = null;
+const _perpMidsCache = {};                // market list ("dex") -> { mids, t }
+const _perpMidsLoading = {};
 let _perpSkipUntil = 0;
 let _perpFailStreak = 0;
 let _perpDisabled = false;                // latched on 403/451: a refusal, not an outage
-async function _perpMids() {
-  if (_perpMidsCache && Date.now() - _perpMidsCache.t < PERP_TTL) return _perpMidsCache.mids;
+async function _perpMids(dex = 'xyz') {
+  if (_perpMidsCache[dex] && Date.now() - _perpMidsCache[dex].t < PERP_TTL) return _perpMidsCache[dex].mids;
   if (_perpDisabled || Date.now() < _perpSkipUntil) return null;
-  if (_perpMidsLoading) return _perpMidsLoading;
-  _perpMidsLoading = (async () => {
+  if (_perpMidsLoading[dex]) return _perpMidsLoading[dex];
+  _perpMidsLoading[dex] = (async () => {
     try {
       const r = await fetch('https://api.hyperliquid.xyz/info', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'allMids', dex: 'xyz' }),
+        body: JSON.stringify({ type: 'allMids', dex }),
         signal: AbortSignal.timeout(PERP_TIMEOUT),
       });
       if (r.status === 403 || r.status === 451) { _perpDisabled = true; return null; }
@@ -12178,7 +13245,7 @@ async function _perpMids() {
       const j = await r.json();
       if (!j || typeof j !== 'object') throw new Error('no mids');
       _perpFailStreak = 0;
-      _perpMidsCache = { mids: j, t: Date.now() };
+      _perpMidsCache[dex] = { mids: j, t: Date.now() };
       return j;
     } catch (e) {
       if (++_perpFailStreak >= PERP_FAIL_THRESHOLD) {
@@ -12188,10 +13255,10 @@ async function _perpMids() {
       }
       return null;
     } finally {
-      _perpMidsLoading = null;
+      delete _perpMidsLoading[dex];
     }
   })();
-  return _perpMidsLoading;
+  return _perpMidsLoading[dex];
 }
 async function _perpPrice(coin) {
   const mids = await _perpMids();
@@ -12338,7 +13405,7 @@ async function refreshAlwaysOnOnly() {
     }
   }
 
-  if (symbols.some(isCurrencySymbol)) {
+  if (symbols.some(s => isCurrencySymbol(s) || isPrivateSymbol(s))) {
     const fx = await fetchFxQuotes(symbols).catch(() => null);
     if (fx && _applyFxQuotes(fx)) updated = true;
   }
@@ -12471,7 +13538,7 @@ function setupAutoRefresh() {
           if (portfolio.some(p => isCommoditySymbol(p.symbol))) {
             refreshCommoditiesOnly().catch(e => dbg('commodities-only refresh failed:', e.message));
           }
-          if (portfolio.some(p => isCurrencySymbol(p.symbol))) {
+          if (portfolio.some(p => isCurrencySymbol(p.symbol) || (p.priv && p.priv.live))) {
             refreshCurrenciesOnly().catch(e => dbg('currencies-only refresh failed:', e && e.message));
           }
           refreshTokenStocksOnly().catch(e => dbg('token-stocks refresh failed:', e && e.message));
@@ -12504,7 +13571,7 @@ function setupAutoRefresh() {
           // Yahoo throttle, re-asking only the proxy-bound futures.
           if (!offHoursLastFullRefresh) offHoursLastFullRefresh = now;
           const unfinished = portfolio.some(p => {
-            if (isCryptoSymbol(p.symbol) || isCurrencySymbol(p.symbol)) return false;
+            if (isCryptoSymbol(p.symbol) || isCurrencySymbol(p.symbol) || isPrivateSymbol(p.symbol)) return false;
             const q = quoteData[p.symbol];
             if (!q || q.price == null) return !isCommoditySymbol(p.symbol);
             return q.prevClose == null || (!isCommoditySymbol(p.symbol) && (!q.name || q.name === p.symbol));

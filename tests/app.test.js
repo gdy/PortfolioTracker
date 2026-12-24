@@ -150,7 +150,7 @@ test('import merges into existing positions: average, partial close', () => {
 test('broker formats: Fidelity, Schwab, Robinhood, Webull, Vanguard, E*Trade', () => {
   const cases = {
     fidelity: ['Account Number,Account Name,Symbol,Description,Quantity,Last Price,Current Value,Cost Basis Total,Average Cost Basis\nX123,Brokerage,AAPL,APPLE INC,10,$260.00,"$2,600.00","$1,500.00",$150.00\nX123,Brokerage,SPAXX**,MONEY MARKET,500,,,,\n"The data and information in this spreadsheet is provided to you solely for your use"',
-      [['AAPL', 10, 150], ['SPAXX', 500, 0]]],
+      [['AAPL', 10, 150], ['USDUSD=X', 500, 0]]],
     schwab: ['"Positions for account Individual ...123 as of 11:00 AM ET, 11/24/2026"\n\n"Symbol","Description","Qty (Quantity)","Price","Cost Basis","Gain $"\n"BRK/B","BERKSHIRE HATHAWAY","4","$410.00","$1,600.00","$40.00"\n"Account Total","","","","$1,600.00",""',
       [['BRK.B', 4, 400]]],
     robinhood: ['Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount\n11/20/2026,11/20/2026,11/21/2026,NVDA,NVIDIA,Buy,10,$150.00,($1500.00)\n11/21/2026,11/21/2026,11/22/2026,NVDA,NVIDIA,Sell,4,$160.00,$640.00',
@@ -346,6 +346,149 @@ test('currency positions are priced from the rates', async () => {
   near(q.changePct, (0.0064 - 0.0062) / 0.0062 * 100, 1e-9);
 });
 
+// ---------- Cash ----------
+test('cash: CASH and USD mean dollars, .US means the stock, and it shows as CASH', () => {
+  eq(resolveSymbolInput('cash'), { symbol: 'USDUSD=X', mappedFrom: 'CASH' });
+  eq(resolveSymbolInput('USD'), { symbol: 'USDUSD=X', mappedFrom: 'USD' });
+  eq(resolveSymbolInput('USDUSD=X'), { symbol: 'USDUSD=X', mappedFrom: null });
+  eq(resolveSymbolInput('CASH.US').symbol, 'CASH');
+  eq(resolveSymbolInput('CASH', true).symbol, 'CASH');
+  eq([displaySymbol(CASH_SYMBOL), assetClassOf(CASH_SYMBOL), isNonStock(CASH_SYMBOL)], ['CASH', 'cash', true]);
+  eq(_listedTwin(CASH_SYMBOL) === 'CASH' || _listedTwin(CASH_SYMBOL) === 'USD', true, 'one-click way back to the security');
+});
+test('cash is priced at $1 with no source and no day change', async () => {
+  const realFetch = fetch; let calls = 0;
+  fetch = async () => { calls++; throw new Error('no network'); };
+  try {
+    const r = await fetchFxQuotes([CASH_SYMBOL]);
+    const q = r.data[CASH_SYMBOL];
+    eq([q.price, q.prevClose, q.change, q.changePct, q.delayedBy], [1, 1, 0, 0, 0]);
+    eq(calls, 0, 'no request for a dollar');
+    const f = positionFigures({ symbol: CASH_SYMBOL, shares: 2500, costBasis: 0 }, q);
+    eq([f.mktValue, f.dayPL], [2500, 0]);
+    eq([fmtPx(CASH_SYMBOL, 1), fmtChg(CASH_SYMBOL, 0, 1)], [fmtPrice(1), fmtChange(0, 1)]);
+  } finally { fetch = realFetch; }
+});
+test('import: brokerage cash rows become one CASH line', () => {
+  const schwab = parseImportData('"Positions for account ...123"\n\n"Symbol","Description","Qty (Quantity)","Price","Mkt Val (Market Value)","Cost Basis"\n"AAPL","APPLE","10","$260","$2,600","$1,500"\n"Cash & Cash Investments","--","--","--","$4,321.09","--"\n"Account Total","","","","$6,921.09",""');
+  eq(schwab.map(p => [p.symbol, p.shares]), [['AAPL', 10], ['USDUSD=X', 4321.09]]);
+  eq(schwab[1].cashFrom, 'Cash & Cash Investments');
+  const etrade = parseImportData('Symbol,Last Price $,Quantity,Price Paid $,Value $\nAMZN,250,8,180,2000\nCASH,,,,"1,250.50"');
+  eq(etrade.map(p => [p.symbol, p.shares]), [['AMZN', 8], ['USDUSD=X', 1250.5]]);
+  // A ticker that merely starts with a cash word stays a stock.
+  eq(parseImportData('Symbol,Shares\nCORE,5\nCASHX,3').map(p => p.symbol), ['CORE', 'CASHX']);
+  _importKeepTickers = true;
+  try { eq(parseImportData('Symbol,Quantity\nSPAXX**,500').map(p => p.symbol), ['SPAXX']); }
+  finally { _importKeepTickers = false; }
+});
+test('import: Wells Fargo bank export asks for the balance', () => {
+  const p = parseImportData('"12/22/2026","-45.67","*","","PURCHASE AUTHORIZED ON 12/21 GROCERY"\n"12/20/2026","2500.00","*","","PAYROLL, INC DIR DEP"\n"12/18/2026","-120.00","*","1042","CHECK # 1042"');
+  eq(p.length, 1);
+  eq([p[0].symbol, p[0].shares], ['USDUSD=X', null]);
+  eq([p.bank.bank, p.bank.count, p.bank.from, p.bank.to, p.bank.balance], ['Wells Fargo', 3, '2026-12-18', '2026-12-22', null]);
+  near(p.bank.net, 2334.33, 1e-9);
+});
+test('import: bank exports with a balance (Chase, Bank of America, debit/credit columns)', () => {
+  const chase = parseImportData('Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #,\nDEBIT,12/22/2026,"COFFEE SHOP",-4.50,DEBIT_CARD,"8,995.50",,\nDEBIT,12/22/2026,"GAS",-40.00,DEBIT_CARD,"9,000.00",,\nCREDIT,12/19/2026,"PAYROLL",2500.00,ACH_CREDIT,"9,040.00",,');
+  eq([chase.bank.bank, chase[0].shares, chase.bank.balanceDate, chase.bank.count], ['Chase', 8995.5, '2026-12-22', 3], 'newest first: first row of the newest day');
+  const bofa = parseImportData('Description,,Summary Amt.\nBeginning balance as of 12/01/2026,,"1,000.00"\nTotal credits,,"500.00"\nTotal debits,,"-200.00"\nEnding balance as of 12/22/2026,,"1,300.00"\n\nDate,Description,Amount,Running Bal.\n12/01/2026,Beginning balance as of 12/01/2026,,"1,000.00"\n12/05/2026,"DEPOSIT","500.00","1,500.00"\n12/20/2026,"BILL PAY","-200.00","1,300.00"');
+  eq([bofa.bank.bank, bofa[0].shares, bofa.bank.balanceDate, bofa.bank.count], ['Bank of America', 1300, '2026-12-22', 2]);
+  const dc = parseImportData('Date,Description,Debit,Credit,Balance\n2026-12-01,Rent,1500,,3500\n2026-12-15,Salary,,4000,7500');
+  eq([dc[0].shares, dc.bank.balanceDate], [7500, '2026-12-15'], 'oldest first: last row');
+  near(dc.bank.net, 2500, 1e-9);
+  // A positions file is never mistaken for a bank export.
+  eq(parseImportData('Symbol,Shares,Date\nAAPL,1,2026-01-02').bank, undefined);
+});
+test('import: cash merges into the CASH line, or replaces it when asked', () => {
+  withPortfolio([{ symbol: CASH_SYMBOL, shares: 1000, costBasis: 0, purchaseDate: "" }], {}, {}, () => {
+    pendingImport = parseImportData('Date,Description,Amount,Balance\n12/22/2026,X,-5,2000');
+    executeImport();
+    eq(portfolio.find(p => p.symbol === CASH_SYMBOL).shares, 3000, 'adds by default');
+    pendingImport = parseImportData('Date,Description,Amount,Balance\n12/22/2026,X,-5,2000');
+    pendingImport.cashReplace = true;
+    executeImport();
+    eq(portfolio.find(p => p.symbol === CASH_SYMBOL).shares, 2000, 'replaced');
+    // A file with no balance and none typed imports nothing.
+    pendingImport = parseImportData('"12/22/2026","-45.67","*","","X"');
+    executeImport();
+    eq(portfolio.find(p => p.symbol === CASH_SYMBOL).shares, 2000);
+  });
+  withPortfolio([], {}, {}, () => {
+    pendingImport = parseImportData('"12/22/2026","-45.67","*","","X"');
+    executeImport();
+    eq(portfolio.length, 0, 'no balance typed: no row at all');
+    pendingImport[0].shares = 812.5;
+    executeImport();
+    eq(portfolio.map(p => [p.symbol, p.shares]), [[CASH_SYMBOL, 812.5]], 'typed balance');
+  });
+});
+
+// ---------- Bank layouts (checked 2026-12-23 against real files and other importers) ----------
+test('bank layouts: each bank is named, signed right, and its balance found', () => {
+  const read = csv => { const p = parseImportData(csv); return p.bank ? [p.bank.bank, p.bank.card, p[0].shares, +p.bank.net.toFixed(2), p.bank.count] : 'not a bank export'; };
+  eq(read('"DATE","DESCRIPTION","AMOUNT","CHECK #","STATUS"\n"12/22/2026","PURCHASE AUTHORIZED ON 12/21 STORE","-45.67",,"Posted"\n"12/20/2026","PAYROLL","2500.00","","Posted"\n"12/23/2026","PENDING THING","-9.99","","Pending"'),
+    ['Wells Fargo', false, null, 2454.33, 2], 'Wells Fargo with a header: no balance; pending left out');
+  eq(read('Account Number,Transaction Description,Transaction Date,Transaction Type,Transaction Amount,Balance\n360123,Grocery,12/20/26,Debit,54.10,945.90\n360123,Deposit,12/18/26,Credit,1000.00,1000.00'),
+    ['Capital One', false, 945.9, 945.9, 2], 'Capital One 360: unsigned amounts, Debit/Credit type, MM/DD/YY');
+  eq(read('Date,Status,Type,CheckNumber,Description,Withdrawal,Deposit,RunningBalance\n12/20/2026 as of 12/18/2026,Posted,ACH,,Rent,"$1,500.00",,"$3,500.00"\n12/19/2026,Posted,Deposit,,Pay,,"$5,000.00","$5,000.00"'),
+    ['Schwab Bank', false, 3500, 3500, 2], 'Schwab Bank: "as of" dates, Withdrawal/Deposit, RunningBalance');
+  eq(read('Posting Date,Transaction Date,Amount,Credit Debit Indicator,type,Type Group,Reference,Description,Category\n12/20/2026,12/19/2026,25.00,Debit,POS,Card,1,COFFEE,Dining\n12/18/2026,12/18/2026,100.00,Credit,ACH,Deposit,2,PAY,Income'),
+    ['Navy Federal', false, null, 75, 2], 'Navy Federal: unsigned with an indicator');
+  eq(read('Date, Time, Amount, Type, Description\n2026-12-20, 10:01:02, -20.00, Withdrawal, ATM\n2026-12-01, 09:00:00, 0.42, Deposit, Interest Paid'),
+    ['Ally', false, null, -19.58, 2], 'Ally: spaces after commas, ISO dates');
+  eq(read('Date,Transaction,Name,Memo,Amount\n2026-12-20,DEBIT,STORE,Download from usbank.com.,-12.3400\n2026-12-19,CREDIT,PAY,Download from usbank.com.,100.0000'),
+    ['US Bank', false, null, 87.66, 2], 'US Bank: four-decimal amounts');
+  eq(read('Date,Description,Original Description,Category,Amount,Status\n2026-12-20,Lockheed Martin,LOCKHEED PAYROLL,Paycheck,3000.00,Posted\n2026-12-21,Shell,SHELL OIL 123,Gas,-40.00,Pending'),
+    ['USAA', false, null, 3000, 1], 'USAA: pending left out');
+  eq(read('Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n12/20/2026,12/21/2026,AMAZON,Shopping,Sale,-25.00,\n12/15/2026,12/15/2026,PAYMENT,,Payment,500.00,'),
+    ['Chase', true, null, 475, 2], 'Chase card: a card, nothing filled in');
+  eq(read('Status,Date,Description,Debit,Credit\nCleared,12/20/2026,STORE,25.00,\nCleared,12/18/2026,PAYMENT,,-500.00'),
+    ['Citi', true, null, 475, 2], 'Citi card: debit/credit, a signed credit');
+  eq(read('Transaction Date,Clearing Date,Description,Merchant,Category,Type,Amount (USD)\n12/20/2026,12/21/2026,COFFEE,Cafe,Restaurants,Purchase,5.00'),
+    ['Apple Card', true, null, 5, 1], 'Apple Card');
+});
+
+// ---------- Pasting from websites (text as Chrome copies it, captured 2026-12-23) ----------
+const PASTE = {
+  schwabPlain: 'AAPL\nAPPLE INC\nAPPLE INC\t10\t$260.00\t+1.87\t$2,600.00\t+$18.70\t$1,500.00\t+$1,100.00\t+73.33%\nBRK/B\nBERKSHIRE HATHAWAY INC CL B\nBERKSHIRE\t4\t$410.00\t\u22122.10\t$1,640.00\t\u2212$8.40\t$1,600.00\t+$40.00\t+2.50%\nCash & Cash Investments\t--\t--\t--\t--\t$4,321.09\t--\t--\t--\t--\nAccount Total\t\t\t\t\t$8,561.09\t\t$3,100.00\t\t',
+  schwabTsv: 'Symbol Sort ascending\tDescription\tQty (Quantity)\tPrice\tPrice Chng $\tMkt Val (Market Value)\tDay Chng $\tCost Basis\tGain $\tGain %\nAAPL APPLE INC\tAPPLE INC\t10\t$260.00\t+1.87\t$2,600.00\t+$18.70\t$1,500.00\t+$1,100.00\t+73.33%\nBRK/B BERKSHIRE HATHAWAY INC CL B\tBERKSHIRE\t4\t$410.00\t\u22122.10\t$1,640.00\t\u2212$8.40\t$1,600.00\t+$40.00\t+2.50%\nCash & Cash Investments\t--\t--\t--\t--\t$4,321.09\t--\t--\t--\t--\nAccount Total\t\t\t\t\t$8,561.09\t\t$3,100.00\t\t',
+  fidelityPlain: 'Symbol\nAAPL\nAPPLE INC\nSPAXX**\nHELD IN MONEY MARKET\nLast price\nToday\'s gain/loss $\nTotal gain/loss $\nCurrent value\n% of account\nQuantity\nAverage cost basis\nCost basis total\n52-week range\n$260.00\n+$18.70\n+$1,100.00\n$2,600.00\n83.87%\n10\n$150.00\n$1,500.00\n$164.08 - $260.10\n--\n--\n--\n$500.00\n16.13%\n--\n--\n--\n--',
+  fidelityTsv: 'Symbol\tLast price\tToday\'s gain/loss $\tTotal gain/loss $\tCurrent value\t% of account\tQuantity\tAverage cost basis\tCost basis total\t52-week range\nAAPL APPLE INC\t$260.00\t+$18.70\t+$1,100.00\t$2,600.00\t83.87%\t10\t$150.00\t$1,500.00\t$164.08 - $260.10\nSPAXX** HELD IN MONEY MARKET\t--\t--\t--\t$500.00\t16.13%\t--\t--\t--\t--',
+  robinhoodPlain: 'Name\nSymbol\nShares\nPrice\nAverage cost\nTotal return\nEquity\nNVIDIA\nNVDA\n12.5\n$150.00\n$100.00\n+$625.00\n$1,875.00\nTesla\nTSLA\n3\n$400.00\n$450.00\n\u2212$150.00\n$1,200.00\nApple\nAAPL\n1\n$260.00\n$260.00\n$0.00\n$260.00',
+  wellsAccountsPlain: 'Cash accounts\nEVERYDAY CHECKING ...1234\n$1,234.56\nAvailable balance\nWAY2SAVE\u00ae SAVINGS ...5678\n$5,000.00\nAvailable balance\nCredit cards\nActive Cash\u00ae Visa\u00ae Card ...9012\n$432.10\nOutstanding balance',
+};
+const rowsOf = p => p.map(x => [displaySymbol(x.symbol), x.shares, +(+x.costBasis).toFixed(4)]);
+test('web paste: a table copied as text, its rows broken by two-line cells', () => {
+  const p = parseImportData(PASTE.schwabPlain);
+  eq(p._loose, true);
+  eq(rowsOf(p), [['AAPL', 10, 150], ['BRK.B', 4, 400], ['CASH', 4321.09, 0]], 'cost from value - gain, as a total');
+});
+test('web paste: the HTML route rebuilds clean columns (Schwab table, Fidelity grid)', () => {
+  eq(rowsOf(parseImportData(PASTE.schwabTsv)), [['AAPL', 10, 150], ['BRK.B', 4, 400], ['CASH', 4321.09, 0]]);
+  eq(rowsOf(parseImportData(PASTE.fidelityTsv)), [['AAPL', 10, 150], ['CASH', 500, 0]]);
+});
+test('web paste: one cell per line (Robinhood), name before symbol', () => {
+  eq(rowsOf(parseImportData(PASTE.robinhoodPlain)), [['NVDA', 12.5, 100], ['TSLA', 3, 450], ['AAPL', 1, 260]],
+    'a loss times the shares is not a cost basis');
+});
+test('web paste: a grid copied column by column gives nothing rather than wrong rows', () => {
+  eq(parseImportData(PASTE.fidelityPlain).length, 0);
+});
+test('web paste: a bank accounts page totals checking and savings, cards apart', () => {
+  const p = parseImportData(PASTE.wellsAccountsPlain);
+  eq(p.bank.accounts.map(a => [a.amount, a.card]), [[1234.56, false], [5000, false], [432.1, true]]);
+  near(p[0].shares, 6234.56, 1e-9);
+});
+test('web paste: numbers as pages write them', () => {
+  eq(_looseNumbers('\u2212$8.40').map(n => n.v), [-8.4]);
+  eq(_looseNumbers('+$1.87 (+0.41%)').map(n => [n.v, n.pct]), [[1.87, false], [0.41, true]]);
+  eq(_looseNumbers('($12.00)').map(n => n.v), [-12]);
+  eq(_looseNumbers('$164.08 - $260.10'), [], 'a range');
+  eq(_looseNumbers('\u2022\u2022\u2022\u20221234'), [], 'a masked account number');
+  eq(_looseNumbers('APPLE INC'), null);
+  eq(parseNumber('\u22122.10'), -2.1);
+});
+
 // ---------- Performance ----------
 test('YTD is measured from the last close of the previous year', async () => {
   const y = new Date().getFullYear();
@@ -443,6 +586,8 @@ test('23/5: a token row is measured from the close just made, overnight and pre-
   eq(at('2026-12-08T13:00:00Z', () => _tokenAnchorClose({ _officialClose: 340, _officialCloseDay: '2026-12-04', prevClose: 338 })), null, 'stale Yahoo data: no anchor');
 });
 test('a tab left open re-fetches performance and fundamentals at each new trade date', () => {
+  const savedQuotes = quoteData; quoteData = {};
+  try {
   quoteData.OLD = { ...makeEmptyQuote('OLD'), price: 10, prevClose: 9, name: 'Old Co', perfYTD: 12, earningsDate: '2026-11-01', pe: 20 };
   fetchedPerformance.add('OLD'); fetchedFundamentals.add('OLD'); fundamentalsCache.OLD = { pe: 20 };
   at('2026-12-31T20:00:00Z', () => { _enrichDay = null; eq(_expireDailyEnrichment(), false, 'first call only records the day'); eq(_expireDailyEnrichment(), false, 'same day: nothing'); });
@@ -456,7 +601,7 @@ test('a tab left open re-fetches performance and fundamentals at each new trade 
   eq(_restoreDailyEnrichment(_enrichPrev.at + 1000), 0, 'too soon');
   eq(_restoreDailyEnrichment(_enrichPrev.at + ENRICH_RESTORE_MS), 1, 'one field restored');
   eq([quoteData.OLD.pe, quoteData.OLD.perfYTD, quoteData.OLD.earningsDate, quoteData.OLD.perf1Y], [20, null, null, 30]);
-  delete quoteData.OLD; _enrichDay = null;
+  } finally { quoteData = savedQuotes; _enrichDay = null; _enrichPrev = null; }
 });
 test('regular hours: holidays and the 1 pm early close', () => {
   eq(isRegularMarketHours(Date.parse('2026-11-26T16:00:00Z')), false, 'Thanksgiving');
@@ -509,4 +654,278 @@ test('value history: one point per day, kept per portfolio, renamed and deleted 
   _deleteValueHistory('Renamed');
   eq(_valueHistory, {});
   portfolio = [];
+});
+
+// ---- Import cases that once gave believable wrong answers (review, 2026-12-23) ----
+const importRows = s => parseImportData(s).map(p => [displaySymbol(p.symbol), p.shares, p.costBasis]);
+
+test('an option row is not read as shares of its underlying', () => {
+  eq(importRows('"Symbol","Description","Quantity","Price","Cost Basis"\n"AAPL","APPLE","10","260","1500"\n'
+    + '"AAPL 01/15/2027 200.00 C","CALL APPLE INC $200","2","65.00","9000"'), [['AAPL', 10, 150]]);
+  eq(importRows('Symbol\tQuantity\tPrice\nAAPL Jan 15 2027 $200 Call\t2\t65.00\nAAPL\t10\t260.00'), [['AAPL', 10, 0]]);
+});
+test('a symbol cell that also holds a short company name gives the ticker', () => {
+  eq(importRows('Symbol\tQuantity\tPrice\nV Visa Inc\t5\t300\nF Ford\t7\t12\nBRK B\t1\t480\nBRK B Berkshire Hathaway\t2\t480').map(r => r.slice(0, 2)),
+    [['V', 5], ['F', 7], ['BRK.B', 1], ['BRK.B', 2]]);
+});
+test('a blank first column does not shift a pasted row', () => {
+  eq(importRows('\tSymbol\tQuantity\tPrice\tValue\n\tAAPL\t10\t$260.00\t$2,600.00\n\tMSFT\t2\t$460.00\t$920.00'), [['AAPL', 10, 0], ['MSFT', 2, 0]]);
+});
+test('a second table with its columns in another order is read by its own header', () => {
+  eq(importRows('Symbol\tQuantity\tPrice\nAAPL\t10\t$260.00\nSymbol\tPrice\tQuantity\nVTI\t$330.00\t3'), [['AAPL', 10, 0], ['VTI', 3, 0]]);
+});
+test('a watchlist imports nothing: its prices are not share counts', () => {
+  eq(importRows('AAPL\nApple Inc\n$260.00\n+0.41%\nMSFT\nMicrosoft\n$460.00\n+0.20%'), []);
+  eq(importRows('AAPL\n260.00\n+0.41%\nMSFT\n460.00\n+0.20%'), []);
+});
+test('with no dollar signs, the number written to the cent is the price', () => {
+  eq(importRows('AAPL\n260.00\n10\n2,600.00\nMSFT\n460.50\n2\n921.00'), [['AAPL', 10, 0], ['MSFT', 2, 0]]);
+});
+test('a pasted cash row skips its $1.00 price and zero change', () => {
+  eq(importRows('AAPL\n10\n$260.00\n$2,600.00\nSPAXX**\n$1.00\n$0.00\n500\n$500.00'), [['AAPL', 10, 0], ['CASH', 500, 0]]);
+});
+test('a one-day bank file gives the closing balance, whichever way it runs', () => {
+  const H = 'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n';
+  const a = 'DEBIT,12/22/2026,A,-50.00,X,950.00,', b = 'DEBIT,12/22/2026,B,-50.00,X,900.00,';
+  eq(parseImportData(H + b + '\n' + a)[0].shares, 900);
+  eq(parseImportData(H + a + '\n' + b)[0].shares, 900);
+});
+test('totals on a bank page are not counted as accounts, but Chase Total Checking is one', () => {
+  const page = 'EVERYDAY CHECKING ...1234\n$1,234.56\nWAY2SAVE SAVINGS ...5678\n$5,000.00\n';
+  eq(parseImportData(page + 'Total savings\n$5,000.00\nTotal checking and savings\n$6,234.56')[0].shares, 6234.56);
+  eq(parseImportData('Checking and savings\n$6,234.56\n' + page)[0].shares, 6234.56);
+  eq(parseImportData('CHASE SAVINGS (...5678)\n$800.00\nTOTAL CHECKING (...1234)\n$800.00')[0].shares, 1600);
+  eq(parseImportData('Account\tBalance\n' + page.replace(/\n\$/g, '\t$'))[0].shares, 6234.56, 'as a table');
+});
+test('a long column of numbers is given up on quickly', () => {
+  const t0 = Date.now();
+  parseImportData('AAPL\n' + Array.from({ length: 1000 }, (_, i) => String(1000 + i * 7.13)).join('\n'));
+  ok(Date.now() - t0 < 1000, 'took ' + (Date.now() - t0) + ' ms');
+});
+test('our own export brings back a stock whose ticker is shorthand, and cash as cash', () => {
+  const saved = portfolio;
+  try {
+    portfolio = [{ symbol: 'CASH', shares: 100, costBasis: 70, purchaseDate: '' }, { symbol: 'BTC', shares: 5, costBasis: 40, purchaseDate: '' },
+      { symbol: 'BTC-USD', shares: 1, costBasis: 60000, purchaseDate: '' }, { symbol: CASH_SYMBOL, shares: 500, costBasis: 0, purchaseDate: '' }];
+    exportCSV();
+    eq(parseImportData(__lastDownload).map(p => [p.symbol, p.shares]).sort(), [['BTC', 5], ['BTC-USD', 1], ['CASH', 100], [CASH_SYMBOL, 500]].sort());
+  } finally { portfolio = saved; }
+  // A broker's bare CASH row is cash, but the preview has to offer the stock.
+  eq(parseImportData('Symbol,Quantity\nCASH,100')[0].mappedFrom, 'CASH');
+});
+
+test('options and other rows that cannot come in are listed as left out', () => {
+  const left = s => parseImportData(s).leftOut.map(x => [x.why, x.label]);
+  const schwab = '"Symbol","Description","Quantity","Price","Cost Basis"\n"AAPL","APPLE","10","260","1500"\n"AAPL 01/15/2027 200.00 C","CALL APPLE INC $200","2","65.00","9000"\n';
+  eq(left(schwab), [['option', 'AAPL 01/15/2027 200.00 C']]);
+  eq(left('Symbol,Quantity\n-AAPL270115C200,2\nMSFT,1'), [['option', '-AAPL270115C200']]);
+  eq(left('Symbol,Description,Quantity\nMSFT,Microsoft,1\n,Some private note 2030,5\nVTI,Vanguard,--\n,Account Total,6'),
+    [['ticker', 'Some private note 2030'], ['quantity', 'VTI']]);
+  eq(left('Symbol,Quantity\nAAPL,10\nMSFT,2'), []);
+  // A fund named for its options strategy is still a fund.
+  eq(importRows('Symbol,Description,Quantity\nQYLD,Global X NASDAQ 100 Covered Call ETF,20'), [['QYLD', 20, 0]]);
+  // Pasted as plain text, and a file with nothing but options.
+  eq(left('MSFT\n2\n$460.00\n$920.00\nAAPL 01/15/2027 200.00 C\n2\n$65.00\n$13,000.00'), [['option', 'AAPL 01/15/2027 200.00 C']]);
+  const only = parseImportData('Symbol,Quantity,Price\nAAPL 01/15/2027 200.00 C,2,65');
+  eq([only.length, only.leftOut.length], [0, 1]);
+  ok(/Left out/.test(_leftOutHtml(only.leftOut)) && _leftOutHtml([]) === '');
+  const hostile = _leftOutHtml([{ why: 'option', label: '<img src=x onerror=alert(1)>' }]);
+  ok(hostile.includes('&lt;img src=x') && !/<img/.test(hostile), 'names are escaped');
+});
+test('Robinhood option trades are not read as shares', () => {
+  const p = parseImportData('"Activity Date","Process Date","Settle Date","Instrument","Description","Trans Code","Quantity","Price","Amount"\n'
+    + '"12/1/2026","12/1/2026","12/2/2026","AAPL","Apple","Buy","10","$250.00","($2,500.00)"\n'
+    + '"12/2/2026","12/2/2026","12/3/2026","AAPL","Cash Div","CDIV","","","$2.50"\n'
+    + '"12/3/2026","12/3/2026","12/4/2026","AAPL","AAPL 1/15/2027 Call $200.00","BTO","2","$65.00","($13,000.00)"');
+  eq(p.map(x => [x.symbol, x.shares, x.costBasis]), [['AAPL', 10, 250]]);
+  eq(p.leftOut.map(x => x.why), ['option'], 'and the dividend is not worth a mention');
+});
+test('the trade history under Vanguard positions is not counted on top of them', () => {
+  eq(importRows('Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,\n123,VANGUARD TOTAL STOCK,VTI,10,300,3000,\n\n'
+    + 'Account Number,Trade Date,Settlement Date,Transaction Type,Transaction Description,Investment Name,Symbol,Shares,Share Price,Principal Amount\n'
+    + '123,2026-12-01,2026-12-02,Buy,Buy,VANGUARD TOTAL STOCK,VTI,4,290,-1160'), [['VTI', 10, 0]]);
+});
+
+// ---- Buying and selling with cash ----
+function tradeWithCash({ start, ticker, shares, cost = '', use = true, quotes = {}, answer = true }) {
+  const saved = [portfolio, { ...quoteData }, confirm, refreshAll, fetchOneSymbolNow];
+  const $ = id => document.getElementById(id);
+  let asked = 0;
+  try {
+    portfolio = structuredClone(start);
+    Object.assign(quoteData, quotes);
+    confirm = () => { asked++; return answer; };
+    refreshAll = async () => {}; fetchOneSymbolNow = async () => {};
+    $('ticker-input').value = ticker; $('shares-input').value = String(shares); $('cost-input').value = String(cost); $('use-cash').checked = use;
+    updateUseCash();
+    const hint = $('use-cash-hint').textContent;
+    addPosition();
+    const rows = portfolio.map(p => [displaySymbol(p.symbol), p.shares, p.costBasis]);
+    if (JSON.stringify(portfolio) !== JSON.stringify(start)) undo();
+    return { rows, asked, hint, undone: JSON.stringify(portfolio) === JSON.stringify(start) };
+  } finally {
+    ['ticker-input', 'shares-input', 'cost-input'].forEach(id => { $(id).value = ''; }); $('use-cash').checked = false;
+    portfolio = saved[0];
+    for (const k of Object.keys(quoteData)) delete quoteData[k];
+    Object.assign(quoteData, saved[1]);
+    confirm = saved[2]; refreshAll = saved[3]; fetchOneSymbolNow = saved[4];
+  }
+}
+const CASH_1000 = { symbol: 'USDUSD=X', shares: 1000, costBasis: 0, purchaseDate: '' };
+const HOLD = (symbol, shares, costBasis) => ({ symbol, shares, costBasis, purchaseDate: '' });
+
+test('a buy with cash takes its cost out, and one undo reverses both', () => {
+  const r = tradeWithCash({ start: [CASH_1000], ticker: 'KO', shares: 3, cost: 70.1 });
+  eq(r.rows, [['CASH', 789.7, 0], ['KO', 3, 70.1]]);
+  ok(r.undone && /takes \$210\.30 from cash, leaving \$789\.70/.test(r.hint), r.hint);
+  eq(tradeWithCash({ start: [CASH_1000], ticker: 'KO', shares: 3, cost: 70.1, use: false }).rows[0], ['CASH', 1000, 0], 'unticked leaves cash alone');
+});
+test('a sale puts its proceeds into cash and keeps the basis of what is left', () => {
+  const r = tradeWithCash({ start: [CASH_1000, HOLD('KO', 10, 50)], ticker: 'KO', shares: -4, cost: 70 });
+  eq(r.rows, [['CASH', 1280, 0], ['KO', 6, 50]]);
+  ok(!/short/.test(r.hint), r.hint);
+  ok(/You hold 10, so the rest becomes a short/.test(tradeWithCash({ start: [CASH_1000, HOLD('KO', 10, 50)], ticker: 'KO', shares: -12, cost: 70 }).hint));
+});
+test('a blank cost uses the last price; with no price it asks for one', () => {
+  eq(tradeWithCash({ start: [CASH_1000], ticker: 'KO', shares: 2, quotes: { KO: { price: 71 } } }).rows, [['CASH', 858, 0], ['KO', 2, 71]]);
+  eq(tradeWithCash({ start: [CASH_1000], ticker: 'KO', shares: 2 }).rows, [['CASH', 1000, 0]], 'nothing changes');
+});
+test('spending more cash than there is asks first', () => {
+  eq(tradeWithCash({ start: [CASH_1000], ticker: 'KO', shares: 20, cost: 70, answer: false }), {
+    rows: [['CASH', 1000, 0]], asked: 1,
+    hint: 'Buying 20 KO at $70.00 takes $1,400.00 from cash, leaving -$400.00. That is more than the $1,000.00 you have.', undone: true });
+  eq(tradeWithCash({ start: [CASH_1000], ticker: 'KO', shares: 20, cost: 70 }).rows[0], ['CASH', -400, 0]);
+});
+test('a foreign trade moves cash in dollars, or not at all without a rate', () => {
+  const had = _fxRates.GBP;
+  try {
+    _fxRates.GBP = { usd: 1.25 };
+    eq(tradeWithCash({ start: [CASH_1000], ticker: 'VOD.L', shares: 100, cost: 80, quotes: { 'VOD.L': { price: 80, currency: 'GBp' } } }).rows[0], ['CASH', 900, 0], 'pence');
+    eq(tradeWithCash({ start: [CASH_1000], ticker: 'VOD.L', shares: 100, cost: 80 }).rows, [['CASH', 1000, 0]], 'currency unknown: refused');
+  } finally { if (had) _fxRates.GBP = had; else delete _fxRates.GBP; }
+  eq(tradeWithCash({ start: [CASH_1000], ticker: 'BRK.B', shares: 1, cost: 480 }).rows[0], ['CASH', 520, 0], 'a share class is not a foreign listing');
+});
+test('adding cash with the box ticked just adds it, and without cash there is no box', () => {
+  eq(tradeWithCash({ start: [CASH_1000], ticker: 'CASH', shares: 50 }).rows, [['CASH', 1050, 0]]);
+  eq(tradeWithCash({ start: [HOLD('KO', 1, 50)], ticker: 'KO', shares: 1, cost: 70 }).rows, [['KO', 2, 60]]);
+  eq(document.getElementById('use-cash-wrap').style.display, 'none');
+});
+
+// ---- A blank cost basis is unknown, not zero ----
+test('merging with a blank cost basis uses the known one for every share', () => {
+  eq(mergedCostBasis(2, 0, 3, 460), 460, 'the old shares had none');
+  eq(mergedCostBasis(3, 460, 2, 0), 460, 'the new ones have none');
+  eq(mergedCostBasis(-2, 0, -3, 460), 460, 'shorts too');
+  eq(mergedCostBasis(2, 0, 3, 0), 0, 'neither known stays blank');
+  eq(mergedCostBasis(0, 0, 3, 460), 460);
+  eq(mergedCostBasis(5, 0, -2, 460), 0, 'a sale price is not a cost');
+});
+test('the reason is given before, after, and on the row until the cost is edited', () => {
+  const r = tradeWithCash({ start: [HOLD('KO', 2, 0), CASH_1000], ticker: 'KO', shares: 3, cost: 70 });
+  const why = 'The 2 KO you already had have no cost basis, so all 5 use the $70.00 of the new shares.';
+  eq(r.rows[0], ['KO', 5, 70]);
+  ok(r.hint.endsWith('leaving $790.00. ' + why), r.hint);
+  eq(tradeWithCash({ start: [HOLD('KO', 2, 0)], ticker: 'KO', shares: 3, cost: 70, use: false }).hint, why, 'without cash');
+  eq(tradeWithCash({ start: [HOLD('KO', 2, 50)], ticker: 'KO', shares: 3, cost: 70, use: false }).hint, '', 'nothing assumed, nothing said');
+  const p = HOLD('KO', 2, 0);
+  eq(mergeLot(p, 3, 70), why);
+  ok(basisMarkHtml(p).includes('no cost basis'));
+  mergeLot(p, 5, 80); eq([p.shares, p.costBasis], [10, 75]); ok(/averaged in\.$/.test(p.basisWhy));
+  eq(sanitizePortfolio([p])[0].basisWhy, p.basisWhy, 'kept across a reload');
+  ok(!('basisWhy' in sanitizePortfolio([HOLD('KO', 1, 1)])[0]) && !('basisWhy' in sanitizePortfolio([{ ...p, basisWhy: { a: 1 } }])[0]));
+  ok(!/<img/.test(basisMarkHtml({ ...p, basisWhy: '"><img src=x>' })), 'escaped');
+  mergeLot(p, -10, 90); ok(!p.basisWhy, 'gone with the position');
+  const saved = portfolio;
+  try { portfolio = [{ ...HOLD('KO', 5, 70), basisWhy: why }]; updateCost('KO', '65'); eq([portfolio[0].costBasis, portfolio[0].basisWhy], [65, undefined]); }
+  finally { portfolio = saved; }
+});
+test('the import preview says which cost bases it assumes, without touching the portfolio', () => {
+  const saved = portfolio;
+  try {
+    portfolio = [HOLD('KO', 2, 0)];
+    ok(/all 5 use the \$70\.00/.test(_basisNotesHtml([{ symbol: 'KO', shares: 3, costBasis: 70 }])));
+    eq(_basisNotesHtml([{ symbol: 'MSFT', shares: 3, costBasis: 70 }]), '');
+    eq(portfolio, [HOLD('KO', 2, 0)]);
+  } finally { portfolio = saved; }
+});
+
+// ---- Private companies ----
+const OPENAI = priv => ({ ...HOLD('OPENAI.PVT', 10, 400), ...(priv ? { priv } : {}) });
+const withPrivate = (list, fn) => {
+  const before = portfolio;
+  portfolio = list;
+  for (const k of Object.keys(_privateMarks)) delete _privateMarks[k];
+  delete quoteData['OPENAI.PVT'];
+  try { syncPrivateQuotes(); return fn(quoteData['OPENAI.PVT']); } finally { portfolio = before; delete quoteData['OPENAI.PVT']; }
+};
+
+test('private companies are recognised by name, and ones that have listed give the stock', () => {
+  eq(resolveSymbolInput('openai').symbol, 'OPENAI.PVT');
+  eq(resolveSymbolInput('Epic Games.pvt').symbol, 'EPICGAMES.PVT');
+  eq(resolveSymbolInput('SpaceX').symbol, 'SPCX');
+  eq(resolveSymbolInput('Anthropic').symbol, 'ANT');
+  eq(displaySymbol('OPENAI.PVT'), 'OPENAI');
+  eq(quoteName('OPENAI.PVT', null), 'OpenAI');
+  eq(assetClassOf('OPENAI.PVT'), 'private');
+  eq([isNonStock('OPENAI.PVT'), _isForeignTicker('OPENAI.PVT'), _isForeignTicker('VOD.L')], [true, false, true]);
+});
+test('a private holding is worth its cost until a price is set, then that price', () => {
+  withPrivate([OPENAI()], q => { eq(q.price, 400); ok(/held at what they cost/.test(q.privNote)); eq(q.change, null); });
+  withPrivate([OPENAI({ price: 992.06, date: '2026-11-20' })], q => { eq(q.price, 992.06); eq(q.priceEstimated, false); });
+  withPrivate([{ ...OPENAI(), costBasis: 0 }], q => eq(q, undefined));
+});
+test('the market moves a private price by ratio, and its own number is never the price', () => {
+  withPrivate([OPENAI({ price: 1000, date: '2026-11-20', live: true, val: 1250 })], q => {
+    eq(q.price, 1000);                       // no market reading yet: the price as set
+    _privateMarks['io:OAI'] = 1500;
+    syncPrivateQuotes();
+    const live = quoteData['OPENAI.PVT'];
+    eq([live.price, live.priceEstimated], [1200, true]);
+    ok(/up 20\.0%/.test(live.privNote) && /\$1\.25T to \$1\.50T/.test(live.privNote), live.privNote);
+    delete _privateMarks['io:OAI'];
+    syncPrivateQuotes();
+    eq(quoteData['OPENAI.PVT'].price, 1200); // an outage keeps the last estimate
+  });
+});
+test('with no company value given, the price is measured from the first reading', () => {
+  withPrivate([OPENAI({ price: 1000, date: '', live: true })], () => {
+    _privateMarks['io:OAI'] = 1600;
+    syncPrivateQuotes();
+    eq([quoteData['OPENAI.PVT'].price, portfolio[0].priv.val], [1000, 1600]);
+    _privateMarks['io:OAI'] = 800;
+    syncPrivateQuotes();
+    eq(quoteData['OPENAI.PVT'].price, 500);
+  });
+});
+test('a saved private price survives a reload, and junk in one does not', () => {
+  const kept = sanitizePortfolio([OPENAI({ price: 1000, date: '2026-11-20', live: true, val: 1250 })])[0];
+  eq(kept.priv, { price: 1000, date: '2026-11-20', live: true, val: 1250 });
+  eq(sanitizePortfolio([OPENAI({ price: -5 })])[0].priv, undefined);
+  eq(sanitizePortfolio([OPENAI({ price: 5, date: '"><img>' })])[0].priv, { price: 5, date: '' });
+  eq(sanitizePortfolio([{ ...HOLD('AAPL', 1, 1), priv: { price: 9 } }])[0].priv, undefined);
+});
+test('a private holding imports by name, with the price in the file', () => {
+  const [row] = parseImportData('Symbol,Shares,Cost Basis Per Share,Last Price\nDATABRICKS.PVT,100,90,150');
+  eq([row.symbol, row.shares, row.costBasis, row.lastPrice], ['DATABRICKS.PVT', 100, 90, 150]);
+});
+test('no stock source is asked about a private company', async () => {
+  const asked = [], was = fetch;
+  fetch = async (u, o) => { asked.push(String(u) + ' ' + ((o && o.body) || '')); throw new Error('offline'); };
+  const before = portfolio;
+  portfolio = [OPENAI({ price: 1000, date: '' })];
+  try { await fetchFxQuotes(['OPENAI.PVT']); await fetchKrakenStockQuotes(['OPENAI.PVT']); await fetchOneSymbolNow('OPENAI.PVT'); }
+  finally { fetch = was; portfolio = before; delete quoteData['OPENAI.PVT']; }
+  eq(asked, []);
+});
+test('sharing keeps a private price, and a date that has no cost beside it', () => {
+  const $ = id => document.getElementById(id), was = [portfolio, confirm, refreshAll, window.location.hash];
+  const start = [OPENAI({ price: 1000, date: '2026-11-20', live: true, val: 1250 }), { symbol: 'KO', shares: 3, costBasis: 0, purchaseDate: '2024-01-15' }];
+  try {
+    portfolio = structuredClone(start);
+    sharePortfolio();
+    portfolio = []; confirm = () => true; refreshAll = async () => {};
+    window.location.hash = '#p=' + $('share-url').value.split('#p=')[1];
+    loadFromURL();
+    eq(portfolio, start);
+  } finally { [portfolio, confirm, refreshAll] = was; window.location.hash = was[3]; delete quoteData['OPENAI.PVT']; }
 });

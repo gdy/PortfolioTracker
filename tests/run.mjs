@@ -43,7 +43,12 @@ function makeElement() {
       if (k === 'parentElement') return makeElement();
       return noop;
     },
-    set(t, k, v) { if (k in store) store[k] = v; else t[k] = v; return true; },
+    set(t, k, v) {
+      if (k in store) store[k] = v; else t[k] = v;
+      // The app escapes text by writing textContent and reading innerHTML back.
+      if (k === 'textContent') store.innerHTML = String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return true;
+    },
   });
 }
 const elements = new Map();
