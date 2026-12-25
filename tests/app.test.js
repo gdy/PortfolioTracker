@@ -1070,6 +1070,7 @@ test('totals are shown in the chosen currency, and in dollars until there is a r
       eq(_compactDollars(2.5e12), '\u20a92.5T');
       eq(fmtDollar(5), '$5.00', 'a cash balance in dollars stays in dollars');
     });
+    shownIn('KRW', () => eq([fmtWhole(138375), fmtWhole(2e6)], ['\u20a9184.5M', '\u20a92.67B'], 'large amounts are shortened in the charts'));
     shownIn('GBP', () => eq(fmtTotal(125), '\u00a3100.00'));
   });
   withRates({}, () => shownIn('KRW', () => eq(fmtTotal(750), '$750.00')));
@@ -1175,4 +1176,21 @@ test('import: a sale is a sale in Korean, Japanese and Chinese', () => {
   eq(net('종목코드,매매구분,수량,매입단가\n005930,매수,10,70000\n005930,매도,4,80000\n'), [['005930.KS', 10], ['005930.KS', -4]]);
   eq(net('銘柄コード,売買区分,数量,取得単価\n7203,現物買,100,2400\n7203,現物売,40,2500\n'), [['7203.T', 100], ['7203.T', -40]]);
   eq(net('证券代码,操作,数量,成本价\n600519,买入,100,1400\n600519,卖出,50,1500\n'), [['600519.SS', 100], ['600519.SS', -50]]);
+});
+test('a redraw writes only what is different in a cell', () => {
+  const cell = (was, now) => {
+    const log = [], td = { firstChild: { set data(v) { log.push('text ' + v); } }, set className(v) { log.push('class ' + v); }, replaceWith() { log.push('replaced'); }, querySelector: () => ({ value: '5', defaultValue: '10' }) };
+    const tr = { _cells: [was], children: [td] };
+    _patchCell(tr, 0, now); eq(tr._cells[0], now);
+    return log;
+  };
+  const krw = '<span class="ccy" data-why="Quoted in won > x">KRW</span>';
+  eq(cell('<td class="pos">1.00</td>', '<td class="pos">1.00</td>'), []);
+  eq(cell('<td class="pos">1.00</td>', '<td class="neg">0.99</td>'), ['class neg', 'text 0.99']);
+  eq(cell('<td class="pos">70,000' + krw + '</td>', '<td class="pos">70,100' + krw + '</td>'), ['text 70,100']);
+  eq(cell('<td>70,000' + krw + '</td>', '<td>70,100</td>'), ['replaced']);
+  eq(cell('<td data-why="a > b">1</td>', '<td data-why="a > c">1</td>'), ['replaced']);
+  eq(cell('<td>A &amp; B</td>', '<td>A</td>'), ['replaced']);
+  // Typed and turned down: the HTML is the same, the field is not.
+  eq(cell('<td><input value="10"></td>', '<td><input value="10"></td>'), ['replaced']);
 });

@@ -156,7 +156,7 @@
     #add-position-btn.add-ready { animation: none; box-shadow: 0 0 0 2px rgba(51, 204, 136, 0.45); }
   }
   .toolbar .use-cash { cursor: pointer; color: #ccc; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-  .toolbar .use-cash-from { width: 150px; }
+  .toolbar .use-cash-from { width: clamp(160px, 14vw, 184px); }
   .use-cash-hint { font-size: 11px; line-height: 1.5; color: #9cc; }
   .use-cash-hint.warn { color: #fb7; }
   /* Laid over what is below, not in the toolbar's flow: a line of text coming
@@ -237,9 +237,10 @@
     font-size: 13px;
     flex-wrap: wrap;
   }
-  .summary-item { display: flex; gap: 6px; align-items: center; }
-  .summary-label { color: #777; }
-  .summary-value { font-weight: bold; }
+  /* Too long for its line, a value goes under its label rather than breaking. */
+  .summary-item { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; }
+  .summary-label { color: #777; white-space: nowrap; }
+  .summary-value { font-weight: bold; white-space: nowrap; }
 
   /* The table-wrap still owns the horizontal scroll, but its native scrollbar is
      hidden — the sticky proxy below is the single, always-reachable one. */
@@ -938,7 +939,7 @@
 
   /* ---- Today's movers: day P&L as bars diverging from a zero axis ---- */
   .mv-row {
-    display: grid; grid-template-columns: 56px 1fr 76px; gap: 8px;
+    display: grid; grid-template-columns: 56px 1fr max(76px, var(--mv-val, 0px)); gap: 8px;
     align-items: center; font-size: 11px; color: #b8b8cc;
     padding: 2px 4px; border-radius: 3px; cursor: pointer;
   }
@@ -949,7 +950,7 @@
   .mv-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; }
   .mv-bar.pos { background: #00c853; }
   .mv-bar.neg { background: #ff1744; }
-  .mv-val { text-align: right; font-variant-numeric: tabular-nums; }
+  .mv-val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
   /* ---- Exposure by asset class: stacked bar + rows ---- */
   .ac-bar { display: flex; gap: 2px; height: 16px; border-radius: 3px; overflow: hidden; background: #12122a; }
@@ -964,7 +965,7 @@
   }
   .ac-row:hover, .ac-row.hot { background: rgba(74, 158, 255, 0.10); color: #e8e8f0; }
   .ac-swatch { width: 10px; height: 10px; border-radius: 2px; }
-  .ac-val { color: #8888a0; text-align: right; font-variant-numeric: tabular-nums; }
+  .ac-val { color: #8888a0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .ac-pct { text-align: right; font-variant-numeric: tabular-nums; }
   /* margin-top:auto pins the footer to the bottom of the equalised card, so the
      slack from being the shortest panel lands in one deliberate gap rather than
@@ -1014,7 +1015,7 @@
     cursor: pointer; color: #b8b8cc;
   }
   .alloc-item:hover, .alloc-item.hot { background: rgba(74, 158, 255, 0.10); color: #e8e8f0; }
-  .alloc-item .alloc-val { color: #8888a0; text-align: right; }
+  .alloc-item .alloc-val { color: #8888a0; text-align: right; white-space: nowrap; }
   .alloc-item .alloc-pct { text-align: right; }
   .alloc-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
   /* Brief outline on the table row / mobile card a legend click jumps to. */
@@ -1277,9 +1278,10 @@
     display: grid; grid-template-columns: 1fr 1fr;
     gap: 6px 16px; font-size: 12px;
   }
-  .mobile-detail-item { display: flex; justify-content: space-between; }
-  .mobile-detail-label { color: #666; }
-  .mobile-detail-value { color: #ccc; text-align: right; }
+  .mobile-detail-item { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .mobile-detail-label { color: #666; white-space: nowrap; }
+  .mobile-detail-value { color: #ccc; text-align: right; margin-left: auto; }
+  .mobile-detail-value.pos, .mobile-detail-value.neg { white-space: nowrap; }
   .mobile-card-actions {
     display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 10px;
     border-top: 1px solid #222;
@@ -1682,6 +1684,8 @@
     .toolbar { padding: 8px; gap: 6px; }
     .toolbar > div:last-child { grid-template-columns: 1fr 1fr; }
     .summary-bar { gap: 6px 10px; font-size: 12px; padding: 8px 10px; }
+    /* A five-figure balance needs more than half the row; the tick box needs less. */
+    .toolbar > div:first-child > .use-cash-from { width: calc(100% + 40px) !important; max-width: none; margin-left: -40px; }
     .mobile-card { padding: 10px 12px; }
     .mobile-card-price { font-size: 15px; }
     .mobile-card-sym { font-size: 14px; }
@@ -2678,6 +2682,14 @@ function undo() {
   updateUndoRedoButtons();
   // Or the line goes on describing what was just taken back ('Bought 3 MSFT...').
   setStatus('Undone (Ctrl+Y to redo)', 'live');
+  _fetchIfUnpriced();
+}
+// A row that comes back has lost its price with it: get one now, not at the next
+// timed refresh, which never comes with Auto off.
+function _fetchIfUnpriced() {
+  if (portfolio.every(p => isPrivateSymbol(p.symbol) || (quoteData[p.symbol] && quoteData[p.symbol].price != null))) return;
+  if (refreshInProgress) pendingRefreshAfter = true;
+  else refreshAll().catch(e => console.warn('refreshAll failed:', e));
 }
 function redo() {
   if (redoStack.length === 0) return;
@@ -2694,6 +2706,7 @@ function redo() {
   syncWsSubscriptions();
   updateUndoRedoButtons();
   setStatus('Redone (Ctrl+Z to undo)', 'live');
+  _fetchIfUnpriced();
 }
 // Esc closes the topmost open surface, whichever it is. Only the column menu,
 // the shortcuts list and the Welcome guide used to answer it - and none of them
@@ -6777,16 +6790,21 @@ function _disp() {
 }
 function fmtTotal(usd) {
   const d = _disp();
-  return d.code === 'USD' || usd == null || isNaN(usd) ? fmtDollar(usd) : fmtMoney(d.code, usd / d.usd);
+  return d.code === 'USD' || usd == null || isNaN(usd) ? fmtDollar(usd) : fmtMoney(d.code, usd / d.usd).replace(' ', '\u00a0');
 }
 function _dispSign() {
   const c = _disp().code;
   if (c === 'USD') return '$';
   const t = _moneyFmt(c).formatToParts(0).find(p => p.type === 'currency').value;
-  return /[A-Z]$/.test(t) ? t + ' ' : t;                  // "CHF 12", but "\u20a912" and "CA$12"
+  return /[A-Z]$/.test(t) ? t + '\u00a0' : t;             // "CHF 12" on one line, but "\u20a912" and "CA$12"
 }
-// Whole units, no sign: for the charts.
-function fmtWhole(usd) { return _dispSign() + Math.round(Math.abs(usd) / _disp().usd).toLocaleString('en-US'); }
+// Whole units, no sign: for the charts. From a hundred million up, 184.5M: a
+// portfolio in won or rupiah gets there easily, and the panels have no room.
+function fmtWhole(usd) {
+  const v = Math.abs(usd) / _disp().usd;
+  return _dispSign() + (v >= 1e12 ? (v / 1e12).toFixed(2) + 'T' : v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e8 ? (v / 1e6).toFixed(1) + 'M'
+    : Math.round(v).toLocaleString('en-US'));
+}
 function setDisplayCurrency(code) {
   if (!FX_SET.has(code)) return;
   displayCode = code;
@@ -9850,160 +9868,172 @@ function renderTable(force) {
 
   if (mobile) { renderMobileCards(); syncHScrollProxy(); return; }
 
-  const sorted = getSortedPortfolio();
-  // Hoisted: visible columns are identical for every row, so compute once.
-  const visCols = getVisibleColumns();
-  let html = '';
-
-  for (const pos of sorted) {
-    const isError = errorSymbols.has(pos.symbol);
-    const q = quoteData[pos.symbol] || {};
-    const price = q.price;
-    const change = q.change;
-    const changePct = q.changePct;
-    const { mktValue, dayPL, totalPL, totalPLPct } = positionFigures(pos, q);
-
-    let flashClass = '';
-    if (prevPrices[pos.symbol] != null && price != null) {
-      if (price > prevPrices[pos.symbol]) flashClass = 'flash-green';
-      else if (price < prevPrices[pos.symbol]) flashClass = 'flash-red';
-    }
-
-    // After hours display \u2014 suppressed during the regular session (any pre/post
-    // value present then is stale, carried forward by the refresh preservation).
-    const ahDisplay = afterHoursHtml(q, price);
-
-    const sym = escAttr(pos.symbol);
-    const noteVal = escAttr(notes[pos.symbol] || '');
-
-    // Status cell content for price column
-    let priceCell;
-    if (isError) {
-      priceCell = rowStatusHtml(pos.symbol, q, true);
-    } else if (price == null) {
-      // "retrying..." for ANY symbol that already had a full failed fetch attempt
-      // (attemptedSymbols is only set after a refresh pass completes). Stocks used
-      // to stay on "loading..." here, which read as stuck-forever when the proxied
-      // stock sources were down — "retrying..." is what's actually happening.
-      priceCell = rowStatusHtml(pos.symbol, q, false);
-    } else {
-      priceCell = (q.priceEstimated ? '~' : '') + fmtPx(pos.symbol, price) + ccyLabelHtml(q) + delayMarkHtml(q, pos.symbol);
-    }
-
-    // Compute alertTriggered once per row; reused by rowClass and the bell icon
-    // inside getCellHtml via computed.alertTriggered.
-    const alertTriggered = checkAlertTriggered(pos.symbol, price);
-    const rowClass = [flashClass, isError ? 'error-row' : '', alertTriggered ? 'alert-triggered' : ''].filter(Boolean).join(' ');
-    const computed = { price, change, changePct, mktValue, dayPL, totalPL, totalPLPct, ahDisplay, priceCell, sym, noteVal, isError, alertTriggered };
-
-    const draggable = !sortCol;
-    html += `<tr class="${rowClass}" data-sym="${sym}" draggable="${draggable}">`;
-    for (const col of visCols) html += getCellHtml(col, pos, q, computed);
-    html += '</tr>';
-  }
-
-  body.innerHTML = html;
+  drawTableRows(body, getSortedPortfolio(), getVisibleColumns());
   syncHScrollProxy(); // table width may have changed → refresh the proxy
 }
 
-// Targeted in-place update of price-sensitive cells (used by WebSocket path when
-// an input is focused to avoid destroying the active element via innerHTML rebuild).
+// ---- Drawing the rows ----
+// Building the HTML for 200 rows takes about 3 ms; having the browser parse it and
+// lay the table out again took 140 and up. So each row remembers the HTML of its
+// cells, and a redraw touches only the cells whose HTML is different.
+// `only` limits which columns are built (the live tick needs a dozen of the 34).
+function _rowParts(pos, visCols, only) {
+  const isError = errorSymbols.has(pos.symbol);
+  const q = quoteData[pos.symbol] || {};
+  const price = q.price;
+  const change = q.change;
+  const changePct = q.changePct;
+  const { mktValue, dayPL, totalPL, totalPLPct } = positionFigures(pos, q);
+
+  let flashClass = '';
+  if (prevPrices[pos.symbol] != null && price != null) {
+    if (price > prevPrices[pos.symbol]) flashClass = 'flash-green';
+    else if (price < prevPrices[pos.symbol]) flashClass = 'flash-red';
+  }
+
+  // After hours display \u2014 suppressed during the regular session (any pre/post
+  // value present then is stale, carried forward by the refresh preservation).
+  const ahDisplay = afterHoursHtml(q, price);
+
+  const sym = escAttr(pos.symbol);
+  const noteVal = escAttr(notes[pos.symbol] || '');
+
+  // Status cell content for price column
+  let priceCell;
+  if (isError) {
+    priceCell = rowStatusHtml(pos.symbol, q, true);
+  } else if (price == null) {
+    // "retrying..." for ANY symbol that already had a full failed fetch attempt
+    // (attemptedSymbols is only set after a refresh pass completes). Stocks used
+    // to stay on "loading..." here, which read as stuck-forever when the proxied
+    // stock sources were down — "retrying..." is what's actually happening.
+    priceCell = rowStatusHtml(pos.symbol, q, false);
+  } else {
+    priceCell = (q.priceEstimated ? '~' : '') + fmtPx(pos.symbol, price) + ccyLabelHtml(q) + delayMarkHtml(q, pos.symbol);
+  }
+
+  // Compute alertTriggered once per row; reused by the row and the bell icon
+  // inside getCellHtml via computed.alertTriggered.
+  const alertTriggered = checkAlertTriggered(pos.symbol, price);
+  const computed = { price, change, changePct, mktValue, dayPL, totalPL, totalPLPct, ahDisplay, priceCell, sym, noteVal, isError, alertTriggered };
+
+  return { sym: pos.symbol, flashClass, isError, alertTriggered, cells: visCols.map(col => only && !only.has(col.key) ? null : getCellHtml(col, pos, q, computed)) };
+}
+// A cell as [attributes, leading text, the rest]: "183,700" then "<span>KRW</span>".
+const _CELL_PARTS = /^<td((?: [\w-]+="[^"]*")*)>([^<&]+)(.*)<\/td>$/s;
+const _ONLY_CLASS = /^(?: class="([^"]*)")?$/;
+const _isInputCell = html => html.includes('<input');
+function _elFromHtml(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  return t.content.firstElementChild;
+}
+function _patchCell(tr, i, html) {
+  const was = tr._cells[i], td = tr.children[i];
+  if (was === html) {
+    // The same HTML, but the user may have typed something that was turned down.
+    const inp = _isInputCell(html) ? td.querySelector('input') : null;
+    if (!inp || inp.value === inp.defaultValue) return;
+  }
+  tr._cells[i] = html;
+  // Usually only the number is different, and perhaps its color.
+  const a = _CELL_PARTS.exec(was), b = _CELL_PARTS.exec(html);
+  if (a && b && a[3] === b[3]) {
+    const cls = _ONLY_CLASS.test(a[1]) && _ONLY_CLASS.exec(b[1]);
+    if (cls || a[1] === b[1]) {
+      if (a[1] !== b[1]) td.className = cls[1] || '';
+      if (a[2] !== b[2]) td.firstChild.data = b[2];
+      return;
+    }
+  }
+  td.replaceWith(_elFromHtml(html));
+}
+// The row's own classes, leaving any drag classes alone.
+function _patchRowClasses(tr, p) {
+  tr.classList.toggle('error-row', p.isError);
+  tr.classList.toggle('alert-triggered', p.alertTriggered);
+}
+// Only rows that can be seen flash: restyling one costs the same off the screen.
+function _onScreen(tr) {
+  const r = tr.getBoundingClientRect();
+  return r.bottom >= 0 && r.top <= window.innerHeight;
+}
+// Put the rows in this order, moving only those that are out of place.
+function _orderRows(body, rows) {
+  let at = body.firstElementChild;
+  for (const tr of rows) {
+    if (tr === at) at = at.nextElementSibling;
+    else body.insertBefore(tr, at);
+  }
+}
+function drawTableRows(body, sorted, visCols) {
+  const cols = visCols.map(c => c.key).join();
+  const parts = sorted.map(pos => _rowParts(pos, visCols));
+  const rowHtml = p => `<tr class="${[p.flashClass, p.isError ? 'error-row' : '', p.alertTriggered ? 'alert-triggered' : ''].filter(Boolean).join(' ')}" data-sym="${escAttr(p.sym)}" draggable="${!sortCol}">${p.cells.join('')}</tr>`;
+  const old = new Map();
+  if (body._cols === cols) for (const tr of body.children) if (tr._cells) old.set(tr.dataset.sym, tr);
+  body._cols = cols;
+  // Nothing to build on (first draw, other columns, another portfolio): one parse.
+  if (!parts.some(p => old.has(p.sym))) {
+    body.innerHTML = parts.map(rowHtml).join('');
+    parts.forEach((p, i) => { const tr = body.children && body.children[i]; if (tr) { tr._cells = p.cells; tr._flash = p.flashClass; } });
+    return;
+  }
+  const replay = [];
+  const rows = parts.map(p => {
+    const tr = old.get(p.sym);
+    if (!tr) { const n = _elFromHtml(rowHtml(p)); n._cells = p.cells; n._flash = p.flashClass; return n; }
+    old.delete(p.sym);
+    p.cells.forEach((html, i) => _patchCell(tr, i, html));
+    if (tr.draggable !== !sortCol) tr.draggable = !sortCol;
+    tr.classList.remove('flash-green', 'flash-red');
+    if (p.flashClass) replay.push(tr);
+    tr._flash = p.flashClass;
+    _patchRowClasses(tr, p);
+    return tr;
+  });
+  const keep = new Set(rows);
+  for (const tr of [...body.children]) if (!keep.has(tr)) tr.remove();
+  _orderRows(body, rows);
+  // Measuring the first one lays the table out without the flash, which is what
+  // lets the same flash run a second time.
+  const seen = replay.filter(_onScreen);
+  for (const tr of seen) tr.classList.add(tr._flash);
+}
+
+// The live tick: the cells that follow the price, in the rows already there. None
+// of them holds an input, so whatever is being typed is safe. The rest (volume,
+// market cap, ranges) follows at the next full draw, at most 15 seconds later.
+const TICK_COLS = new Set(['symbol', 'last', 'change', 'changePct', 'afterHours', 'mktValue', 'dayPL', 'totalPL', 'totalPLPct', 'bid', 'ask']);
 function updatePriceCells() {
   const body = document.getElementById('portfolio-body');
   if (!body) return;
-  // Hoisted once per call: visible columns are identical across rows, and
-  // the per-symbol lookup map replaces an O(n) portfolio.find() per row.
   const visCols = getVisibleColumns();
+  if (body._cols !== visCols.map(c => c.key).join()) return;   // a full draw is on its way
   const posBySym = new Map(portfolio.map(p => [p.symbol, p]));
-  body.querySelectorAll('tr[data-sym]').forEach(row => {
-    const sym = row.dataset.sym;
-    const q = quoteData[sym] || {};
-    const pos = posBySym.get(sym);
-    if (!pos) return;
-    const price = q.price;
-    const change = q.change;
-    const changePct = q.changePct;
-    const cells = row.querySelectorAll('td');
-    visCols.forEach((col, ci) => {
-      const td = cells[ci];
-      if (!td) return;
-      // Only update price-derived display cells, never input cells
-      switch (col.key) {
-        case 'last': {
-          td.className = cc(change);
-          // textContent for the common case (cheap \u2014 this runs per row on every
-          // WS tick); innerHTML only when a delay marker has to ride along, so a
-          // light tick can't silently strip the "D" a full render put there and
-          // repaint a delayed price as though it were live.
-          const mark = ccyLabelHtml(q) + delayMarkHtml(q, sym);
-          // No price: keep what the full render drew there ("retrying...",
-          // "unavailable", "Unknown ticker"), as the mobile patch does. Writing
-          // a dash erased it on the first light tick, leaving a row that looked
-          // empty rather than one that said why.
-          if (price == null) { /* leave the placeholder */ }
-          else if (mark) td.innerHTML = (q.priceEstimated ? '~' : '') + fmtPx(sym, price) + mark;
-          else td.textContent = fmtPx(sym, price);
-          break;
-        }
-        case 'change':
-          td.className = cc(change);
-          if (change != null) td.textContent = (change >= 0 ? '+' : '') + fmtChg(sym, change, price);
-          else if (price != null && !td.querySelector('.why')) td.innerHTML = changeMissingHtml(sym, q);
-          break;
-        case 'changePct':
-          td.className = cc(changePct);
-          td.textContent = changePct != null ? fmtPct(changePct) : '\u2014';
-          break;
-        case 'mktValue': {
-          const mv = positionFigures(pos, q).mktValue;
-          if (mv != null) td.textContent = fmtTotal(mv);
-          else if (price != null && !td.querySelector('.why')) td.innerHTML = valueMissingHtml(q);
-          break;
-        }
-        case 'dayPL': {
-          const dp = positionFigures(pos, q).dayPL;
-          td.className = cc(dp);
-          td.textContent = dp != null ? fmtTotal(dp) : '\u2014';
-          break;
-        }
-        case 'totalPL': {
-          const tp = positionFigures(pos, q).totalPL;
-          td.className = cc(tp);
-          td.textContent = tp != null ? fmtTotal(tp) : '\u2014';
-          break;
-        }
-        case 'totalPLPct': {
-          const pct = positionFigures(pos, q).totalPLPct;
-          td.className = cc(pct);
-          td.textContent = pct != null ? fmtPct(pct) : '\u2014';
-          break;
-        }
-        case 'bid':
-          td.textContent = q.bid != null ? (q.bidEstimated ? '~' : '') + fmtPx(pos.symbol, q.bid) : '\u2014';
-          break;
-        case 'ask':
-          td.textContent = q.ask != null ? (q.askEstimated ? '~' : '') + fmtPx(pos.symbol, q.ask) : '\u2014';
-          break;
-        case 'afterHours':
-          // Depends on price (the change fallback) and on the session, so it
-          // can't be left to the next full render.
-          td.innerHTML = afterHoursHtml(q, price);
-          break;
-        // Skip input cells (shares, costBasis, date, notes) and non-price cells
-      }
-    });
-    // Apply flash class
-    if (prevPrices[sym] != null && price != null) {
-      if (price > prevPrices[sym]) { row.classList.add('flash-green'); row.classList.remove('flash-red'); }
-      else if (price < prevPrices[sym]) { row.classList.add('flash-red'); row.classList.remove('flash-green'); }
-    }
-    // Keep the alert pulse in sync \u2014 a tick can cross a threshold, and without
-    // this the sound/notification from checkAllAlerts fired while the row stayed
-    // visually unmarked until the next full render.
-    row.classList.toggle('alert-triggered', checkAlertTriggered(sym, price));
+  const flash = [];
+  const drawn = [...body.children].filter(tr => tr._cells && posBySym.has(tr.dataset.sym));
+  const parts = drawn.map(tr => {
+    const p = _rowParts(posBySym.get(tr.dataset.sym), visCols, TICK_COLS);
+    if (p.flashClass && p.flashClass !== tr._flash && _onScreen(tr)) flash.push([tr, p.flashClass]);   // measured before anything is written
+    tr._flash = p.flashClass;
+    return p;
   });
+  drawn.forEach((tr, i) => {
+    parts[i].cells.forEach((html, c) => { if (html !== null) _patchCell(tr, c, html); });
+    _patchRowClasses(tr, parts[i]);
+  });
+  for (const [tr, cls] of flash) { tr.classList.remove('flash-green', 'flash-red'); tr.classList.add(cls); }
 }
 
+// Write only what is different: an identical write still costs a new layout.
+function _setText(el, s) {
+  el._html = null;
+  if (el.firstElementChild || el.textContent !== s) el.textContent = s;
+}
+function _setHtml(el, html) {
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+}
 // Mobile equivalent of updatePriceCells: patches just the price-dependent
 // fields on each mobile-card in place, so a WS tick doesn't blow away input
 // focus, selection, or expanded state on mobile.
@@ -10022,11 +10052,11 @@ function updateMobileCardPrices() {
   const setTextWithSign = (el, value, formatter, withPlus) => {
     if (!el) return;
     if (value == null || isNaN(value)) {
-      el.textContent = '\u2014';
+      _setText(el, '\u2014');
       el.classList.remove(..._SIGN_CLASSES);
       return;
     }
-    el.textContent = (withPlus && value >= 0 ? '+' : '') + formatter(value);
+    _setText(el, (withPlus && value >= 0 ? '+' : '') + formatter(value));
     applySignClass(el, value);
   };
   // Hoisted once per call: O(1) symbol lookup replaces O(n) portfolio.find().
@@ -10048,8 +10078,8 @@ function updateMobileCardPrices() {
       // reach for innerHTML when a delay marker needs to survive the tick.
       const mark = ccyLabelHtml(q) + delayMarkHtml(q, sym);
       const est = (q.priceEstimated ? '~' : '') + (_isUsdQuote(q) ? '$' : '');
-      if (mark) priceEl.innerHTML = est + fmtPx(sym, price) + mark;
-      else priceEl.textContent = est + fmtPx(sym, price);
+      if (mark) _setHtml(priceEl, est + fmtPx(sym, price) + mark);
+      else _setText(priceEl, est + fmtPx(sym, price));
       applySignClass(priceEl, change);
     }
 
@@ -10059,7 +10089,7 @@ function updateMobileCardPrices() {
       let txt = '';
       if (change != null) txt += (change >= 0 ? '+' : '') + fmtChg(sym, change, price);
       if (changePct != null) txt += (txt ? ' ' : '') + '(' + fmtPct(changePct) + ')';
-      changeEl.textContent = txt;
+      _setText(changeEl, txt);
       applySignClass(changeEl, changePct);
     }
 
@@ -10067,21 +10097,21 @@ function updateMobileCardPrices() {
     const { mktValue: mv, dayPL, totalPL, totalPLPct } = positionFigures(pos, q);
 
     const mvEl = card.querySelector('.mobile-detail-item[data-col="mktValue"] .mobile-detail-value');
-    if (mvEl) mvEl.textContent = mv != null ? fmtTotal(mv) : '\u2014';
+    if (mvEl) _setText(mvEl, mv != null ? fmtTotal(mv) : '\u2014');
 
     setTextWithSign(card.querySelector('.mobile-detail-item[data-col="dayPL"] .mobile-detail-value'), dayPL, fmtTotal, false);
     setTextWithSign(card.querySelector('.mobile-detail-item[data-col="totalPL"] .mobile-detail-value'), totalPL, fmtTotal, false);
     setTextWithSign(card.querySelector('.mobile-detail-item[data-col="totalPLPct"] .mobile-detail-value'), totalPLPct, fmtPct, false);
 
     const bidEl = card.querySelector('.mobile-detail-item[data-col="bid"] .mobile-detail-value');
-    if (bidEl) bidEl.textContent = q.bid != null ? (q.bidEstimated ? '~' : '') + fmtPx(pos.symbol, q.bid) : '\u2014';
+    if (bidEl) _setText(bidEl, q.bid != null ? (q.bidEstimated ? '~' : '') + fmtPx(pos.symbol, q.bid) : '\u2014');
     const askEl = card.querySelector('.mobile-detail-item[data-col="ask"] .mobile-detail-value');
-    if (askEl) askEl.textContent = q.ask != null ? (q.askEstimated ? '~' : '') + fmtPx(pos.symbol, q.ask) : '\u2014';
+    if (askEl) _setText(askEl, q.ask != null ? (q.askEstimated ? '~' : '') + fmtPx(pos.symbol, q.ask) : '\u2014');
 
     // After-hours / pre-market line (see updatePriceCells for why this can't
     // wait for the next full render).
     const ahEl = card.querySelector('.mobile-card-ah');
-    if (ahEl) ahEl.innerHTML = afterHoursHtml(q, price, { labels: true, empty: '' });
+    if (ahEl) _setHtml(ahEl, afterHoursHtml(q, price, { labels: true, empty: '' }));
 
     // Flash class
     if (prevPrices[sym] != null && price != null) {
@@ -10383,9 +10413,7 @@ function reorderTableToSort() {
   const rowBySym = new Map();
   rows.forEach(tr => rowBySym.set(tr.dataset.sym, tr));
   for (const pos of sorted) if (!rowBySym.has(pos.symbol)) { renderTable(); return; }
-  const frag = document.createDocumentFragment();
-  for (const pos of sorted) frag.appendChild(rowBySym.get(pos.symbol)); // appendChild MOVES existing nodes
-  body.appendChild(frag);
+  _orderRows(body, sorted.map(pos => rowBySym.get(pos.symbol)));
   updatePriceCells(); // patch prices + flash on the reordered rows
 }
 function renderLightTick() {
@@ -11522,6 +11550,8 @@ function _renderMovers(movers) {
     .sort((a, b) => Math.abs(b.dayPL) - Math.abs(a.dayPL))
     .slice(0, MOVERS_MAX)
     .sort((a, b) => b.dayPL - a.dayPL);
+  // One width for every row's amount, so the bars line up; room for the arrow too.
+  el.style.setProperty('--mv-val', Math.max(...ranked.map(m => fmtWhole(m.dayPL).length)) + 3.5 + 'ch');
   el.innerHTML = ranked.map(m => {
     // Cap at 48% of the track so the longest bar stops short of the edge.
     const w = Math.max((Math.abs(m.dayPL) / maxAbs) * 48, 0.6);
