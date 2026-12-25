@@ -811,6 +811,77 @@ test('adding cash with the box ticked just adds it, and without cash there is no
   eq(document.getElementById('use-cash-wrap').style.display, 'none');
 });
 
+// ---- Cash in other currencies ----
+function withRates(rates, fn) {
+  const had = { ..._fxRates };
+  try { for (const [c, usd] of Object.entries(rates)) _fxRates[c] = { usd, prev: null, src: 'test', live: true, at: Date.now() }; return fn(); }
+  finally { for (const k of Object.keys(_fxRates)) delete _fxRates[k]; Object.assign(_fxRates, had); }
+}
+const YEN = (n, cost = 0) => HOLD('JPYUSD=X', n, cost);
+const TOYOTA = { '7203.T': { price: 3400, currency: 'JPY' } };
+
+test('a listing is paid for from the balance in its own currency, unconverted', () => {
+  withRates({ JPY: 0.0064 }, () => {
+    const r = tradeWithCash({ start: [CASH_1000, YEN(50000)], ticker: '7203.T', shares: 10, quotes: TOYOTA });
+    eq(r.rows, [['CASH', 1000, 0], ['JPY', 16000, 0], ['7203.T', 10, 3400]]);
+    ok(r.undone && /takes \u00a534,000 from your JPY, leaving \u00a516,000\./.test(r.hint), r.hint);
+    eq(tradeWithCash({ start: [CASH_1000, YEN(50000)], ticker: 'KO', shares: 1, cost: 70 }).rows[0], ['CASH', 930, 0], 'a dollar stock uses dollars');
+    eq(tradeWithCash({ start: [YEN(50000)], ticker: 'KO', shares: 1, cost: 64 }).rows[0], ['JPY', 40000, 0], 'or what there is, converted');
+  });
+  // No rate is needed when the currencies match, nor a quote where the exchange has one currency.
+  withRates({}, () => eq(tradeWithCash({ start: [YEN(50000)], ticker: '6758.T', shares: 2, cost: 3000 }).rows[0], ['JPY', 44000, 0]));
+  eq(['7203.T', 'SAP.DE', 'KO', 'VOD.L', 'HXT-U.TO', 'SHOP.TO'].map(tradeCurrency), ['JPY', 'EUR', 'USD', null, null, 'CAD']);
+});
+test('pence come out of pounds, and a sale puts its currency back at today\u2019s rate', () => {
+  withRates({ GBP: 1.25, JPY: 0.0064 }, () => {
+    eq(tradeWithCash({ start: [HOLD('GBPUSD=X', 500, 0)], ticker: 'VOD.L', shares: 100, cost: 80, quotes: { 'VOD.L': { price: 80, currency: 'GBp' } } }).rows[0], ['GBP', 420, 0]);
+    const r = tradeWithCash({ start: [YEN(10000, 0.0068), HOLD('7203.T', 10, 3000)], ticker: '7203.T', shares: -5, cost: 2000, quotes: TOYOTA });
+    eq([r.rows[0][1], +r.rows[0][2].toFixed(6)], [20000, 0.0066], 'averaged into a known cost');
+  });
+});
+test('the balance picked in the form is the one used, and currencies buy each other', () => {
+  withRates({ JPY: 0.0064, EUR: 1.28 }, () => {
+    try {
+      _cashPicked = 'JPYUSD=X';
+      eq(tradeWithCash({ start: [CASH_1000, YEN(50000)], ticker: 'KO', shares: 1, cost: 64 }).rows.slice(0, 2), [['CASH', 1000, 0], ['JPY', 40000, 0]]);
+      eq(_cashPicked, null, 'for one add only');
+      _cashPicked = 'JPYUSD=X';
+      eq(tradeWithCash({ start: [CASH_1000, YEN(50000)], ticker: 'EUR', shares: 100 }).rows, [['CASH', 1000, 0], ['JPY', 30000, 0], ['EUR', 100, 1.28]]);
+      eq(tradeWithCash({ start: [CASH_1000, YEN(50000)], ticker: 'CASH', shares: 50 }).rows, [['CASH', 1050, 0], ['JPY', 50000, 0]], 'a deposit is not an exchange');
+    } finally { _cashPicked = null; }
+    const over = tradeWithCash({ start: [YEN(36)], ticker: '7203.T', shares: 1, quotes: TOYOTA, answer: false });
+    ok(over.asked === 1 && /more than the \u00a536 you have/.test(over.hint), over.hint);
+  });
+});
+test('a currency\u2019s cost typed the wrong way up is pointed out', () => {
+  withRates({ JPY: 0.0064, EUR: 1.1 }, () => {
+    ok(/looks like JPY per dollar: enter 0\.006369 instead/.test(currencyCostNote('JPYUSD=X', 157)));
+    ok(/a cost of \$33\.0000 each looks wrong/.test(currencyCostNote('JPYUSD=X', 33)));
+    eq([currencyCostNote('JPYUSD=X', 0.009), currencyCostNote('EURUSD=X', 0.9), currencyCostNote('USDUSD=X', 5), currencyCostNote('KO', 157)], ['', '', '', '']);
+    ok(/all 36 use the \$33\.0000 you already had\. 1 JPY is worth/.test(tradeWithCash({ start: [YEN(33, 33)], ticker: 'JPY', shares: 3, use: false }).hint));
+  });
+});
+test('import: cash in another currency stays in it', () => {
+  const broker = parseImportData('Symbol,Quantity,Price,Currency\nAAPL,10,260,USD\nCash & Cash Investments,1500,1,EUR\nCash & Cash Investments,900,1,TWD\n');
+  eq(broker.map(p => [p.symbol, p.shares]), [['AAPL', 10], ['EURUSD=X', 1500]]);
+  eq(broker.leftOut, [{ why: 'currency', label: 'Cash & Cash Investments (TWD)' }]);
+  const file = cur => 'Type,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\n'
+    + 'CARD,2026-12-01 09:00:00,2026-12-02 09:00:00,Cafe,-4.50,0,' + cur + ',COMPLETED,95.50\nTOPUP,2026-12-03 09:00:00,2026-12-03 09:00:00,Top up,20,0,EUR,COMPLETED,115.50\n';
+  const one = parseImportData(file('EUR'));
+  eq([one[0].symbol, one[0].shares, one.bank.currency], ['EURUSD=X', 115.5, 'EUR']);
+  const two = parseImportData(file('GBP'));
+  eq([two[0].shares, two.bank.currencies], [null, ['GBP', 'EUR']], 'two currencies have no one balance');
+  const none = parseImportData(file('EUR').replace(/EUR/g, 'TWD'));
+  eq([none[0].shares, none.bank.balance], [null, null], 'no rate: never read as dollars');
+  const uk = parseImportData('Date,Description,Amount,Balance\n03/12/2026,Rent,-500,700\n25/11/2026,Pay,1000,1200\n');
+  eq([uk[0].shares, uk.bank.balanceDate], [700, '2026-12-03'], 'day first');
+});
+test('import: a pasted bank page in pounds is pounds, and other currencies are not added in', () => {
+  const p = parseImportData('Everyday Savings ...1234\n\u00a31,234.56\nTravel savings ...5678\n\u20ac50.00\nRainy day savings ...9999\n\u00a3100.00');
+  eq([p[0].symbol, p[0].shares], ['GBPUSD=X', 1334.56]);
+  eq(p.bank.accounts.map(a => a.code), ['GBP', 'EUR', 'GBP']);
+});
+
 // ---- A blank cost basis is unknown, not zero ----
 test('merging with a blank cost basis uses the known one for every share', () => {
   eq(mergedCostBasis(2, 0, 3, 460), 460, 'the old shares had none');
@@ -928,4 +999,180 @@ test('sharing keeps a private price, and a date that has no cost beside it', () 
     loadFromURL();
     eq(portfolio, start);
   } finally { [portfolio, confirm, refreshAll] = was; window.location.hash = was[3]; delete quoteData['OPENAI.PVT']; }
+});
+
+// ---- Seoul, Tokyo and London ----
+// Lines as the service sent them on 2026-12-25 (London's Chinese name left out).
+const TENCENT = [
+  'v_kr005930="352~Samsung Electronics Co., Ltd.~005930.KS~183700~180800~184100~13599728~~~~~~~~~~~~~~~~~~~~~~~~2026-12-24 14:30:03~2900~1.60398~185000~181600~~13599728~~~~~~~~~11962410.4354~Samsung Electronics Co., Ltd.~~374500~111100~~~~~~~~~~~~~~~~~~~~~~";',
+  'v_jp7203="351~Toyota Motor Corp.~7203.T~3549~3551~3572~5809200~~~~~~~~~~~~~~~~~~~~~~~~2026-12-25 13:38:35~-2~-0.05632216~3595~3543~~5809200~~~~~~~~~418010.4422~Toyota Motor Corp.~~4000~2686~~~~~~~~~~~~~~~~~~~~~~";',
+  'v_ukVOD="300~x~VOD~127.05~126.70~126.30~8200319~0~0~110.00~6000~0~0~0~0~0~0~0~0~128.65~3295~0~0~0~0~0~0~0~0~~2026-12-24 13:30:00~0.35~0.28~127.60~126.30~GBX~8200319~783650037~0.04~-5.65~~-88.85~0~1.03~~29253.38824~Vodafone Group Public Limited Company~-22.50~130.14~92.55~2705~0.66~3.10~373.71293~33.87~3.29~GP~";',
+  'v_ukCSPX="300~x~CSPX~799.88~792.88~799.08~33949~0~0~785.00~16~0~0~0~0~0~0~0~0~807.00~165~0~0~0~0~0~0~0~0~~2026-12-24 17:10:22~7.00~0.88~804.65~798.60~USD~33949~13986050~0.02~~~~0~0.76~~1553.54257~iShares Core S&P 500 UCITS ETF~~804.65~798.60~-149~~~1553.54257~~~GP-ETF~";',
+].join('\n');
+// In GBK, as the service answers: Node can only read that, so look each character up.
+function gbk(text) {
+  const read = new TextDecoder('gbk'), codes = new Map(), want = new Set([...text].filter(c => c.charCodeAt(0) > 127));
+  for (let a = 0x81; want.size && a < 0xff; a++) for (let b = 0x40; b < 0xff; b++) {
+    const c = read.decode(new Uint8Array([a, b]));
+    if (want.has(c) && !codes.has(c)) codes.set(c, [a, b]);
+  }
+  return new Uint8Array([...text].flatMap(c => codes.get(c) || c.charCodeAt(0))).buffer;
+}
+async function withTencent(fn, body = TENCENT) {
+  const had = fetch, asked = [];
+  for (const k of Object.keys(_intlCache)) delete _intlCache[k];
+  fetch = async url => { asked.push(url); return { ok: true, status: 200, arrayBuffer: async () => gbk(body) }; };
+  try { return await fn(asked); } finally { fetch = had; for (const k of Object.keys(_intlCache)) delete _intlCache[k]; }
+}
+test('listings in Seoul, Tokyo and London have a direct source, others do not', () => {
+  eq(['005930.KS', '247540.KQ', '7203.T', '285A.T', 'VOD.L', 'BP.L', 'BT-A.L', 'III.L'].map(_intlCode),
+    ['kr005930', 'kr247540', 'jp7203', 'jp285A', 'ukVOD', 'ukBP.', 'ukBT.A', 'ukIII']);
+  eq(['AAPL', 'SHOP.TO', '2330.TW', 'BRK.B', 'BTC-USD', 'JPYUSD=X', 'ACME.PVT', '5930.KS', ''].map(_intlCode), Array(9).fill(null));
+});
+test('one request prices all of them, each in its own currency', () => withTencent(async asked => {
+  const syms = ['005930.KS', '7203.T', 'VOD.L', 'CSPX.L', '069500.KS', 'AAPL'];
+  const r = await fetchIntlQuotes(syms);
+  eq(asked, ['https://qt.gtimg.cn/q=kr005930,jp7203,ukVOD,ukCSPX,kr069500']);
+  eq(Object.keys(r.data), syms.slice(0, 4), 'a fund it does not list is left for Yahoo');
+  const q = r.data;
+  eq([q['005930.KS'].name, q['005930.KS'].price, q['005930.KS'].change, q['005930.KS'].currency, q['005930.KS'].wk52High], ['Samsung Electronics Co., Ltd.', 183700, 2900, 'KRW', 374500]);
+  eq([q['VOD.L'].currency, q['VOD.L'].wk52High, q['CSPX.L'].currency, q['CSPX.L'].marketCap], ['GBp', null, 'USD', null]);
+  ok(delayMarkHtml(q['7203.T'], '7203.T').includes('Tokyo price from Tencent'));
+  await fetchIntlQuotes(syms); eq(asked.length, 1, 'asked again only after a while');
+  withRates({ KRW: 1 / 1334, GBP: 1.28 }, () => {
+    ok(Math.abs(mktCapUsd(q['005930.KS']) / 8.97e11 - 1) < 0.01, 'about $897B');
+    ok(Math.abs(mktCapUsd(q['VOD.L']) / 3.74e10 - 1) < 0.01, 'pounds, not pence');
+  });
+}));
+test('an answer that is not quotes prices nothing', () => withTencent(async () => {
+  eq(await fetchIntlQuotes(['005930.KS']), null);
+}, 'v_pv_none_match="1";<html>'));
+test('a bare number is a ticker in Seoul or Tokyo', () => {
+  eq(['005930', '0126Z0', '7203', '285A', '=005930'].map(t => resolveSymbolInput(t).symbol), ['005930.KS', '0126Z0.KS', '7203.T', '285A.T', '005930.KS']);
+  eq(['0700', '12', '9988.HK', '7203.US', 'AAPL'].map(t => resolveSymbolInput(t).symbol), ['0700', '12', '9988.HK', '7203', 'AAPL']);
+});
+test('won and yen prices have no decimals they do not need', () => {
+  const had = { ...quoteData };
+  try {
+    quoteData['005930.KS'] = { currency: 'KRW' }; quoteData['9432.T'] = { currency: 'JPY' };
+    eq([fmtPx('005930.KS', 71500), fmtPx('9432.T', 182.3), fmtChg('005930.KS', 2900, 183700), fmtPx('KO', 70), fmtPx('6758.T', 4255)], ['71,500', '182.3', '2,900', '70.00', '4,255']);
+  } finally { for (const k of Object.keys(quoteData)) delete quoteData[k]; Object.assign(quoteData, had); }
+});
+
+// ---- Totals in another currency ----
+function shownIn(code, fn) { const had = displayCode; try { displayCode = code; return fn(); } finally { displayCode = had; } }
+test('totals are shown in the chosen currency, and in dollars until there is a rate', () => {
+  withRates({ KRW: 0.00075, GBP: 1.25 }, () => {
+    eq([fmtTotal(1234.5), fmtBig(2e9), fmtWhole(-1234.5)], ['$1,234.50', '$2.00B', '$1,235']);
+    shownIn('KRW', () => {
+      eq([fmtTotal(750), fmtTotal(-7.5), fmtTotal(null), fmtWhole(750)], ['\u20a91,000,000', '-\u20a910,000', '\u2014', '\u20a91,000,000']);
+      eq(fmtBig(9e11), '\u20a91200.00T');
+      eq(_compactDollars(2.5e12), '\u20a92.5T');
+      eq(fmtDollar(5), '$5.00', 'a cash balance in dollars stays in dollars');
+    });
+    shownIn('GBP', () => eq(fmtTotal(125), '\u00a3100.00'));
+  });
+  withRates({}, () => shownIn('KRW', () => eq(fmtTotal(750), '$750.00')));
+});
+test('money gains against the currency it is counted in', () => {
+  withRates({ KRW: 0.00080, JPY: 0.0064 }, () => {
+    _fxRates.KRW.prev = 0.00075;
+    const day = (symbol, price, change, shares) => positionFigures({ symbol, shares, costBasis: 0 }, { price, change }).dayPL;
+    eq([day('KRWUSD=X', 0.0008, 0.00005, 1e6), day('USDUSD=X', 1, 0, 1000)], [50, 0], 'in dollars');
+    shownIn('KRW', () => {
+      eq(day('KRWUSD=X', 0.0008, 0.00005, 1e6), 0, 'won do not move against won');
+      eq(fmtTotal(day('USDUSD=X', 1, 0, 1000)), '-\u20a983,333', '1,000 dollars: 1,333,333 won yesterday, 1,250,000 now');
+      eq(day('KO', 70, 1, 10), 10, 'a stock keeps its price change');
+    });
+  });
+});
+test('the value history uses each day\u2019s own rate', () => {
+  withRates({ KRW: 0.0008 }, () => shownIn('KRW', () => {
+    const had = _dispHist;
+    try {
+      _dispHist = { code: 'KRW', days: ['2026-12-01', '2026-12-04'], usd: [0.0007, 0.00075] };
+      eq(['2026-11-20', '2026-12-01', '2026-12-03', '2026-12-06'].map(_histRate), [0.0007, 0.0007, 0.0007, 0.00075]);
+      _dispHist = null; eq(_histRate('2026-12-01'), 0.0008);
+    } finally { _dispHist = had; }
+  }));
+});
+
+// ---- Files from Korean, Japanese and UK brokers ----
+const holdings = text => parseImportData(text).map(p => [p.symbol, p.shares, p.costBasis, p.currency]);
+test('import: Korean column names, and codes with an A, a name or lost zeros', () => {
+  eq(holdings('종목코드,종목명,보유수량,매입단가,현재가(원),평가금액\nA005930,삼성전자,10,"71,500","183,700","1,837,000"\n5380,현대차,2,₩250000,326500,653000\n069500 KODEX 200,KODEX 200,5,30000,40000,200000\n합계,,,,,2690000\n'),
+    [['005930.KS', 10, 71500, 'KRW'], ['005380.KS', 2, 250000, 'KRW'], ['069500.KS', 5, 30000, 'KRW']]);
+  eq(holdings('종목코드,종목명,잔고수량,평균단가,통화\n005930,삼성전자,3,70000,KRW\nAAPL,애플,2,180,USD\n').map(r => r.slice(0, 3)), [['005930.KS', 3, 70000], ['AAPL', 2, 180]]);
+});
+test('import: Japanese column names, with units and full-width digits', () => {
+  eq(holdings('銘柄コード,銘柄名,保有数量［株］,平均取得価額［円］,現在値［円］\n７２０３,トヨタ自動車,100,"2,450.5","3,549"\n285A,キオクシア,10,8000,8852\n'),
+    [['7203.T', 100, 2450.5, 'JPY'], ['285A.T', 10, 8000, 'JPY']]);
+});
+test('import: a file in EUC-KR, Shift_JIS or Windows-1252 is read as such', () => {
+  const buf = (...b) => new Uint8Array(b.flatMap(x => typeof x === 'string' ? [...x].map(c => c.charCodeAt(0)) : x)).buffer;
+  eq(_decodeFile(buf([0xC1, 0xBE, 0xB8, 0xF1], ',1')), '종목,1');
+  eq(_decodeFile(buf([0x96, 0xC1, 0x95, 0xBF], ',1')), '銘柄,1');
+  eq(_decodeFile(buf('Value (', [0xA3], ')')), 'Value (\u00a3)');
+  eq(_decodeFile(new TextEncoder().encode('銘柄 \u00a3').buffer), '銘柄 \u00a3');
+});
+test('import: a UK file means London, and its pounds become pence once the quote says so', () => {
+  const file = 'Code,Stock,Units held,Price (pence),Value (\u00a3),Cost (\u00a3)\nVOD,Vodafone,1000,127.05,1270.50,900.00\nVUSA,Vanguard S&P 500,10,10960,1096.00,800\nBP.,BP,100,561.7,561.70,500\n';
+  const got = parseImportData(file);
+  eq(got.map(p => [p.symbol, p.shares, p.costBasis, p.costCcy]), [['VOD.L', 1000, 0.9, 'GBP'], ['VUSA.L', 10, 80, 'GBP'], ['BP.L', 100, 5, 'GBP']]);
+  const had = [portfolio, { ...quoteData }];
+  try {
+    portfolio = sanitizePortfolio(got);
+    _settleCostUnits(); eq(portfolio[0].costBasis, 0.9, 'no quote yet');
+    quoteData['VOD.L'] = { price: 127.05, currency: 'GBp' }; quoteData['VUSA.L'] = { price: 109.6, currency: 'GBP' };
+    _settleCostUnits(); _settleCostUnits();
+    eq(portfolio.map(p => [p.costBasis, p.costCcy]), [[90, undefined], [80, undefined], [5, 'GBP']]);
+  } finally { portfolio = had[0]; for (const k of Object.keys(quoteData)) delete quoteData[k]; Object.assign(quoteData, had[1]); }
+  _importKeepTickers = true;
+  try { eq(parseImportData(file)[0].symbol, 'VOD', 'unless told to keep the tickers'); } finally { _importKeepTickers = false; }
+});
+test('import: a row\u2019s own currency says which market a bare code is in', () => {
+  eq(holdings('Symbol,Quantity,Average Cost,Currency\nVOD,100,0.95,GBP\n9988,10,80,HKD\n2330,5,1000,TWD\n7203,1,3000,JPY\nVOD,3,10,USD\nGBP,50,,GBP\n').map(r => r[0]),
+    ['VOD.L', '9988.HK', '2330.TW', '7203.T', 'VOD', 'GBPUSD=X']);
+  eq(holdings('Symbol,Quantity,Average Cost,Currency\nVOD.L,100,95,GBp\nBT-A.L,1,150,GBp\n').map(r => r.slice(0, 3)), [['VOD.L', 100, 95], ['BT-A.L', 1, 150]], 'our own export is unchanged');
+});
+test('a cost still waiting for its unit is compared in the listing\u2019s unit', () => {
+  withRates({ GBP: 1.25 }, () => {
+    const pos = { symbol: 'VOD.L', shares: 1000, costBasis: 0.9, costCcy: 'GBP' };
+    eq(Math.round(positionFigures(pos, { price: 127, change: 1, currency: 'GBp' }).totalPL * 100) / 100, 462.5);
+  });
+});
+
+// ---- China and Hong Kong ----
+const TENCENT_CN = [
+  'v_sh600519="1~贵州茅台~600519~1534.17~1526.75~1518.75~16111~10112~5997~1532.60~1~1532.53~1~1532.52~1~1532.49~1~1532.48~2~1534.17~6~1534.18~1~1534.26~1~1534.90~5~1534.99~1~~20261225140802~7.42~0.49~1537.70~1518.00~1534.17/16111/2465756070~16111~246576~0.13~23.34~~1537.70~1518.00~1.29~19178.38~19178.38~8.02~1679.43~1374.08~0.68~-8~1530.50~22.31~23.30~~~-0.11~246575.6070~0.0000~0~   A~GP-A~15.91~1.17~3.50~30.29~26.74~1539.75~1125.41~1.17~6.04~26.64~1250081601~1250081601~-40.00~9.10~1250081601~~~12.76~0.14~~CNY~0~___D__F__N~1536.00~-42~";',
+  'v_hk00700="100~腾讯控股~00700~359.000~360.600~356.800~10113183.0~0~0~359.000~0~0~0~0~0~0~0~0~0~359.000~0~0~0~0~0~0~0~0~0~10113183.0~2026/12/24 11:59:59~-1.600~-0.44~361.600~355.800~359.000~10113183.0~3621857086.630~0~13.11~~0~0~1.61~32635.1037~32635.1037~TENCENT~1.48~633.700~333.000~0.46~-39.79~0~0~0~0~0~11.87~2.31~0.11~100~-39.53~4.97~GP~19.38~10.24~2.75~5.28~-16.90~9090558139.00~9090558139.00~11.82~5.316~358.132~-28.59~HKD~1~50";',
+].join('\n');
+test('Shanghai is priced live, Hong Kong delayed, and volume is in shares', () => withTencent(async asked => {
+  const { data } = await fetchIntlQuotes(['600519.SS', '0700.HK', '300750.SZ', '80700.HK']);
+  eq(asked, ['https://qt.gtimg.cn/q=sh600519,hk00700,sz300750,hk80700']);
+  const m = data['600519.SS'], t = data['0700.HK'];
+  eq([m.price, m.currency, m.volume, m.wk52High, m.delayedBy, m.marketCap], [1534.17, 'CNY', 1611100, null, null, 19178.38 * 1e8]);
+  eq([m.name, quoteName('600519.SS', m), quoteName('600519.SS', { name: 'Kweichow Moutai' })], ['600519.SS', '贵州茅台', 'Kweichow Moutai']);
+  eq([t.price, t.currency, t.volume, t.wk52High, t.delayedBy, t.name], [359, 'HKD', 10113183, null, 20, 'TENCENT']);
+  const old = { price: 1500, delayedBy: 15, delayedNote: 'x', perf1Y: 3 };
+  _applyIntlPrice(old, m); eq([old.price, old.delayedBy, old.delayedNote, old.perf1Y], [1534.17, null, null, 3]);
+  eq(fmtPx('510300.SS', 3.984), '3.984'); eq(fmtPx('600519.SS', 1534.1), '1,534.10');
+}, TENCENT_CN));
+test('Chinese and Hong Kong codes, as they are written there', () => {
+  eq(['600519', '688981', '600519.SH', 'SH600519', 'SZ000001', 'SZ.300750', '00700', '700.HK', 'HK.00700', '0700.HK', '300750.SZ', '80700.HK', '005930', '000660'].map(t => resolveSymbolInput(t).symbol),
+    ['600519.SS', '688981.SS', '600519.SS', '600519.SS', '000001.SZ', '300750.SZ', '0700.HK', '0700.HK', '0700.HK', '0700.HK', '300750.SZ', '80700.HK', '005930.KS', '000660.KS']);
+  eq(['600519.SS', '900901.SS', '200002.SZ', '0700.HK', '80700.HK'].map(tradeCurrency), ['CNY', 'USD', 'HKD', 'HKD', 'CNY']);
+});
+test('import: Chinese column names, in tabs, with Hong Kong shares among them', () => {
+  eq(holdings('证券代码\t证券名称\t股票余额\t可用余额\t成本价\t市价\t市值\n="600519"\t贵州茅台\t100\t100\t1400.5\t1534.17\t153417\n858\t五粮液\t200\t200\t70\t75.8\t15160\n300750\t宁德时代\t10\t10\t180\t206.33\t2063.3\n00700\t腾讯控股\t100\t100\t300\t359\t35900\n合计\t\t\t\t\t\t206540\n'),
+    [['600519.SS', 100, 1400.5, 'CNY'], ['000858.SZ', 200, 70, 'CNY'], ['300750.SZ', 10, 180, 'CNY'], ['0700.HK', 100, 300, 'HKD']]);
+  eq(holdings('代码,名称,数量,平均成本,币种\n700,腾讯,100,300,港币\n000001,平安银行,100,10,人民币\nAAPL,苹果,5,200,美元\n').map(r => [r[0], r[3]]), [['0700.HK', 'HKD'], ['000001.SZ', 'CNY'], ['AAPL', 'USD']]);
+  eq(holdings('股票代號,股票名稱,數量,平均成本\n00700,騰訊,100,300\n').map(r => r[0]), ['0700.HK']);
+  eq(_decodeFile(new Uint8Array([0xD6, 0xA4, 0xC8, 0xAF, 0xB4, 0xFA, 0xC2, 0xEB]).buffer), '证券代码');
+});
+test('import: a sale is a sale in Korean, Japanese and Chinese', () => {
+  const net = text => holdings(text).map(r => [r[0], r[1]]);
+  eq(net('종목코드,매매구분,수량,매입단가\n005930,매수,10,70000\n005930,매도,4,80000\n'), [['005930.KS', 10], ['005930.KS', -4]]);
+  eq(net('銘柄コード,売買区分,数量,取得単価\n7203,現物買,100,2400\n7203,現物売,40,2500\n'), [['7203.T', 100], ['7203.T', -40]]);
+  eq(net('证券代码,操作,数量,成本价\n600519,买入,100,1400\n600519,卖出,50,1500\n'), [['600519.SS', 100], ['600519.SS', -50]]);
 });

@@ -78,7 +78,7 @@ const ctx = {
   fetch: async url => { throw new Error('network disabled in tests: ' + url); },
   addEventListener() {}, removeEventListener() {},
   innerWidth: 1280, innerHeight: 800,
-  AbortSignal, AbortController, DOMException, URLSearchParams, Intl, structuredClone,
+  AbortSignal, AbortController, DOMException, URLSearchParams, Intl, structuredClone, TextDecoder, TextEncoder,
   // Downloads are captured, not saved: the last Blob's text lands in __lastDownload.
   URL: class extends URL { static createObjectURL() { return 'blob:test'; } static revokeObjectURL() {} },
   Blob: class { constructor(parts) { ctx.__lastDownload = parts.join(''); } },
