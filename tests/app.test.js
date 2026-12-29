@@ -293,6 +293,8 @@ test('Kraken tokens: tight = price, 1-5% = estimate, wider = skipped, GOOG via G
   };
   for (const s of ['AAPL', 'JPM', 'UNH', 'GOOG']) delete quoteData[s];
   portfolio = [];   // nothing queued for a close lookup
+  _intlSkipUntil = 0; eq((await fetchKrakenStockQuotes(['AAPL', 'GOOG'])).data.GOOG, undefined, 'left to Tencent, which has the real one');
+  delete quoteData.AAPL; _intlSkipUntil = Date.now() + 60000;
   const r = await fetchKrakenStockQuotes(['AAPL', 'JPM', 'UNH', 'GOOG']);
   near(r.data.AAPL.price, 100.01, 1e-9);
   eq(r.data.AAPL.priceEstimated, false);
@@ -1021,6 +1023,7 @@ function gbk(text) {
 async function withTencent(fn, body = TENCENT) {
   const had = fetch, asked = [];
   for (const k of Object.keys(_intlCache)) delete _intlCache[k];
+  _intlSkipUntil = 0; _intlFails = 0;   // earlier tests refresh with no network
   fetch = async url => { asked.push(url); return { ok: true, status: 200, arrayBuffer: async () => gbk(body) }; };
   try { return await fn(asked); } finally { fetch = had; for (const k of Object.keys(_intlCache)) delete _intlCache[k]; }
 }
@@ -1194,3 +1197,42 @@ test('a redraw writes only what is different in a cell', () => {
   // Typed and turned down: the HTML is the same, the field is not.
   eq(cell('<td><input value="10"></td>', '<td><input value="10"></td>'), ['replaced']);
 });
+// Tencent's own answer on 2026-12-28, cut to the fields it needs.
+const TENCENT_US = 'v_usEQIX="200~易昆尼克斯~EQIX.OQ~1077.65~1072.96~1072.90~397645~0~0~1075.95~10~0~0~0~0~0~0~0~0~1078.56~10~0~0~0~0~0~0~0~0~~2026-12-28 16:00:01~4.69~0.44~1078.00~1071.10~USD~397645~427986502~0.40~64.72~~78.32~~0.64~931.77115~1066.74761~Equinix, Inc.~16.65~1113.01~740.33~0~7.34";\n' +
+  'v_usVOO="200~标普500~VOO.AM~679.22~680.68~677.22~6277628~0~0~678.75~40~0~0~0~0~0~0~0~0~678.84~280~0~0~0~0~0~0~0~0~~2026-12-28 16:00:01~-1.46~-0.21~679.57~675.60~USD~6277628~4254960268~~~~~~0.58~~~Vanguard Index Funds S&P 500 Etf Usd~~716.31~573.56~-240";';
+test('without a key, a US stock Kraken has no token for comes from Tencent', () => withTencent(async asked => {
+  const r = await fetchUsQuotes(['EQIX', 'AAPL', 'VOO', 'ZZZZQ', 'BTC-USD', 'VOD.L', 'SHOP.TO', 'JPYUSD=X', 'ACME.PVT'], { data: { AAPL: { price: 1, prevClose: 1 } } });
+  eq(asked, ['https://qt.gtimg.cn/q=usEQIX,usVOO,usZZZZQ'], 'nothing that is priced already, or not a US listing');
+  eq(Object.keys(r.data), ['EQIX', 'VOO']);
+  const q = r.data.EQIX;
+  eq([q.price, q.prevClose, q.name, q.marketCap, q.volume, q.wk52High, q.delayedBy, q.currency || null], [1077.65, 1072.96, 'Equinix, Inc.', 1066.74761 * 1e8, 397645, null, 15, null]);
+  eq(+q.change.toFixed(2), 4.69); eq(r.data.VOO.marketCap, null);
+  ok(!/min behind/.test(delayMarkHtml(q, 'EQIX')));
+}, TENCENT_US));
+test('with a key, Tencent is not asked about US stocks', () => withTencent(async asked => {
+  const had = _hasStockKey; _hasStockKey = () => true;
+  try { eq([await fetchUsQuotes(['EQIX'], null), asked], [null, []]); } finally { _hasStockKey = had; }
+}, TENCENT_US));
+test('share classes are written the way each source wants them', () => {
+  eq(['BRK.B', 'BRK-B', 'BF.B', 'AAPL', 'VOD.L', '7203.T', 'GC=F'].map(_usCode), ['usBRK.B', 'usBRK.B', 'usBF.B', 'usAAPL', null, null, null]);
+});
+test('a currency can be typed by name', () => {
+  eq(['yen', 'Euro', 'YUAN', 'won', 'pound'].map(s => resolveSymbolInput(s).symbol), ['JPYUSD=X', 'EURUSD=X', 'CNYUSD=X', 'KRWUSD=X', 'GBPUSD=X']);
+  eq(['RAND', 'REAL', 'CNH'].map(s => resolveSymbolInput(s).symbol), ['RAND', 'REAL', 'CNH'], 'these are listed companies');
+  ok(/useCurrencyFor\('YEN'\)/.test(rowStatusHtml('YEN', {}, false)));
+});
+test('a token row takes the official close from Tencent, and says so once', () => withTencent(async asked => {
+  const had = [portfolio, _closeBefore], sym = 'EQIX';
+  try {
+    portfolio = [{ symbol: sym, shares: 1, costBasis: 1 }];
+    _closeBefore = () => Date.parse('2026-12-28T21:00:00Z');
+    const tok = { price: 1080, prevClose: 1079, _closeFromToken: true, tokenNote: 'Price of EQIXx on Kraken.' + _XSTOCK_CLOSE_NOTE };
+    quoteData[sym] = tok;
+    eq(await fetchUsQuotes([sym], { data: { EQIX: tok } }), null, 'its price stays the token\u2019s');
+    applyUsCloses();
+    eq([tok.price, tok.prevClose, +tok.change.toFixed(2), tok.tokenNote, tok._closeFromToken], [1080, 1077.65, 2.35, 'Price of EQIXx on Kraken.', false]);
+    await fetchUsQuotes([sym], { data: { EQIX: { ...tok, prevClose: null } } }); eq(asked.length, 1, 'asked once a session');
+    _closeBefore = () => Date.parse('2026-12-24T18:00:00Z'); eq(_usAnchor(sym), 1072.96, 'in the session it is the previous close');
+    _closeBefore = () => Date.parse('2026-12-29T21:00:00Z'); eq(_usAnchor(sym), null, 'too old for the session after');
+  } finally { [portfolio, _closeBefore] = had; delete quoteData[sym]; delete _usCloses[sym]; }
+}, TENCENT_US));

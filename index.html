@@ -1994,7 +1994,7 @@
         <span class="step-num">3.</span>
         <span><span class="key-name">FMP</span> (optional) &mdash; Only useful if you already have a key from before September 2025, when FMP retired the endpoints this app uses for newer free plans. Adds one more quote fallback.</span>
       </div>
-      <p class="welcome-note" style="margin-top:12px; margin-bottom:0;">Without any key, live prices still work: crypto from Alpaca (no key needed), CoinGecko, Coinbase and Kraken; about 170 large US stocks and ETFs from their tokens on Kraken; metals from a spot feed and crude, Brent and natural gas from contracts that track them; currencies from Kraken and the ECB&rsquo;s daily rates; other stocks and agricultural commodities from Yahoo Finance, refreshed less often. A free Alpaca or FinnHub key gives every US stock its real price and unlocks real-time streaming, and FinnHub adds full fundamentals. A superscript <span class="delay-mark" style="cursor:default">D</span> next to a price means that source serves it on a delay; a <span class="delay-mark" style="cursor:default">T</span> means it is the price of a token or contract that tracks it, with the details in its tooltip.</p>
+      <p class="welcome-note" style="margin-top:12px; margin-bottom:0;">Without any key, live prices still work: crypto from Alpaca (no key needed), CoinGecko, Coinbase and Kraken; about 170 large US stocks and ETFs from their tokens on Kraken; metals from a spot feed and crude, Brent and natural gas from contracts that track them; currencies from Kraken and the ECB&rsquo;s daily rates; other US stocks and ETFs, and shares in six markets abroad, from Tencent Finance; mutual funds and agricultural commodities from Yahoo Finance, refreshed less often. A free Alpaca or FinnHub key gives every US stock its real price and unlocks real-time streaming, and FinnHub adds full fundamentals. A superscript <span class="delay-mark" style="cursor:default">D</span> next to a price means that source serves it on a delay; a <span class="delay-mark" style="cursor:default">T</span> means it is the price of a token or contract that tracks it, with the details in its tooltip.</p>
 
       <div class="welcome-tips" id="welcome-tips">
         <button type="button" class="welcome-tips-summary" aria-label="Tips and shortcuts" aria-expanded="false" aria-controls="welcome-tips-body" onclick="toggleWelcomeTips(this)"><span class="welcome-tips-arrow">&#9656;</span> <strong style="color:#e0e0e0;">Tips &amp; shortcuts</strong> <span style="color:#666; font-weight:normal; font-size:11px;">8 things worth knowing</span></button>
@@ -3075,8 +3075,14 @@ function _listingCode(sym, market) {
 }
 // What bare shorthand stands for (BTC -> BTC-USD, GOLD -> GC=F, JPY -> JPYUSD=X,
 // CASH -> cash), or null for an ordinary ticker.
+// Currencies by name rather than code. None of these is a US ticker (checked
+// against Yahoo and Tencent, 2026-12-29); RAND, REAL and CNH are, so they aren't here.
+const FX_WORDS = { YEN: 'JPY', EURO: 'EUR', EUROS: 'EUR', YUAN: 'CNY', RMB: 'CNY', RENMINBI: 'CNY', WON: 'KRW', RUPEE: 'INR', RUPEES: 'INR',
+  POUND: 'GBP', POUNDS: 'GBP', STERLING: 'GBP', FRANC: 'CHF', FRANCS: 'CHF' };
+function _fxWord(s) { return Object.prototype.hasOwnProperty.call(FX_WORDS, s) ? FX_WORDS[s] : null; }
 function _shorthandTarget(s) {
   return CRYPTO_MAP[s] || COMMODITY_MAP[s] || (s === 'CASH' ? CASH_SYMBOL : null)
+    || (_fxWord(s) ? currencySymbol(_fxWord(s)) : null)
     || (FX_SET.has(s) && !FX_NOT_SHORTHAND.has(s) ? currencySymbol(s) : null);
 }
 
@@ -6646,7 +6652,7 @@ async function _runXStockCloses() {
 // Share classes Kraken has no token for, priced from a sibling class's token
 // as an estimate. GOOG (Class C) and GOOGL (Class A) are the same company and
 // usually trade within about 1% of each other; GOOG is common in portfolios and
-// otherwise has no keyless source but the proxy.
+// otherwise has no keyless source but Tencent and the proxy.
 const XSTOCK_SIBLINGS = { GOOG: 'GOOGL' };
 function _xstockPairFor(sym) {
   if (!_xstockPairs) return null;
@@ -6680,6 +6686,10 @@ async function fetchKrakenStockQuotes(symbols) {
     for (const sym of want) {
       const k = _xstockPairFor(sym);
       const sibling = !pairs.has(sym) ? XSTOCK_SIBLINGS[sym] : null;
+      // The real GOOG beats an estimate from GOOGL: measured against GOOG's own
+      // close, the gap between the classes read as a day change (+1.3% on a flat
+      // morning). So the estimate is only for when Tencent isn't answering.
+      if (sibling && !_hasStockKey() && Date.now() >= _intlSkipUntil) continue;
       if (!Object.prototype.hasOwnProperty.call(res, k)) continue;
       const t = res[k];
       const bid = t && t.b && parseFloat(t.b[0]);
@@ -6692,7 +6702,10 @@ async function fetchKrakenStockQuotes(symbols) {
       const prev = quoteData[sym];
       // Fields that hold for the whole session carry over from a real source
       // seen earlier the same session; after the next open they are re-fetched.
-      const sameSession = !!(prev && typeof prev._lastUpdate === 'number' && sessionOf(prev._lastUpdate) === session);
+      _tokenPricedAt[sym] = Date.now();
+      // (Tencent's previous close is the session before the price it shows, a day
+      // too old for a token that trades on after the close.)
+      const sameSession = !!(prev && !prev._usFeed && typeof prev._lastUpdate === 'number' && sessionOf(prev._lastUpdate) === session);
       let prevClose = (sameSession && typeof prev.prevClose === 'number' && prev.prevClose > 0) ? prev.prevClose : null;
       let closeFromToken = !!(prevClose != null && prev._closeFromToken);
       if (prevClose == null) {
@@ -7022,7 +7035,7 @@ async function refreshTokenStocksOnly() {
       if (q.price !== d.price) prevPrices[sym] = q.price;
       q.price = d.price;
       q.priceEstimated = !!d.priceEstimated;
-      q.tokenNote = d.tokenNote + (q._closeFromToken && q.tokenNote.indexOf(_XSTOCK_CLOSE_NOTE) >= 0 ? _XSTOCK_CLOSE_NOTE : '');
+      q.tokenNote = d.tokenNote.replace(_XSTOCK_CLOSE_NOTE, '') + (q._closeFromToken ? _XSTOCK_CLOSE_NOTE : '');
       if (q.prevClose > 0) { q.change = q.price - q.prevClose; q.changePct = (q.change / q.prevClose) * 100; }
       q._lastUpdate = Date.now();
       changed = true;
@@ -7094,19 +7107,73 @@ function _intlQuote(sym, f) {
     ...(cn ? {} : { delayedBy: 20, delayedNote: city + ' price from Tencent Finance\u2019s free feed' }),
     _lastUpdate: Date.now() };
 }
-async function fetchIntlQuotes(symbols) {
-  const want = symbols.filter(_intlCode), now = Date.now();
+// US listings from the same feed, for a keyless row Kraken has no token for: until
+// 2026-12-29 those had only Yahoo behind the free proxy, and showed "unavailable"
+// whenever that was down. Checked that day: 65 of 65 stocks, ETFs and OTC lines,
+// price and previous close equal to Yahoo's; no mutual funds. Regular hours only.
+// Its 52-week range is adjusted for dividends, so that is left to the others. How
+// far it runs behind in trading hours isn't stated, so it is marked D.
+function _usCode(sym) {
+  return !isNonStock(sym) && /^[A-Z]{1,5}([.\-][A-C])?$/.test(sym) ? 'us' + sym.replace('-', '.') : null;
+}
+function _usQuote(sym, f) {
+  const n = i => { const v = parseFloat(f[i]); return v > 0 ? v : null; };
+  const price = n(3), prevClose = n(4);
+  if (price == null || f[35] !== 'USD') return null;
+  return { ...makeEmptyQuote(sym), name: STOCK_NAMES[sym] || String(f[46] || sym).slice(0, 80),
+    price, prevClose, open: n(5), dayHigh: n(33), dayLow: n(34), volume: n(36),
+    change: prevClose ? price - prevClose : null,
+    changePct: prevClose ? ((price - prevClose) / prevClose) * 100 : null,
+    marketCap: n(45) ? n(45) * 1e8 : null,
+    delayedBy: 15, delayedNote: 'Regular-hours price from Tencent Finance\u2019s free feed. It can run up to 15 minutes behind.',
+    _officialClose: price, _officialCloseDay: String(f[30] || '').slice(0, 10) || null,   // as from Yahoo, see _tokenAnchorClose
+    _usFeed: true, _lastUpdate: Date.now() };
+}
+const _usCloses = {};                     // symbol -> the same quote, kept for its close where a token gives the price
+function _usAnchor(sym) { return _tokenAnchorClose(_usCloses[sym]); }
+// The official close onto token rows that have none, or only the token's own.
+function applyUsCloses() {
+  let changed = false;
+  for (const { symbol } of portfolio) {
+    const q = quoteData[symbol], close = q && q.tokenNote && q.price != null && q.tokenNote.indexOf('Kraken') >= 0 && (!(q.prevClose > 0) || q._closeFromToken) ? _usAnchor(symbol) : null;
+    if (!close) continue;
+    q.prevClose = close;
+    q._closeFromToken = false;
+    q.tokenNote = q.tokenNote.replace(_XSTOCK_CLOSE_NOTE, '');
+    q.change = q.price - close;
+    q.changePct = (q.change / close) * 100;
+    changed = true;
+  }
+  if (changed) { renderTable(); updateSummary(); }
+}
+const _tokenPricedAt = {};                // symbol -> when Kraken's token last priced it
+// `have`: what Kraken has just priced. A token that misses one refresh keeps its
+// price for two minutes rather than jumping to the last close and back.
+// A token without the stock's real close is asked about too, once a session.
+async function fetchUsQuotes(symbols, have) {
+  if (_hasStockKey()) return null;
+  const token = s => have && have.data && have.data[s];
+  const r = await _tencentQuotes(symbols.filter(s => _usCode(s) && (token(s)
+    ? (token(s).prevClose == null || token(s)._closeFromToken) && !_usAnchor(s)
+    : Date.now() - (_tokenPricedAt[s] || 0) > 120000)), _usCode, _usQuote);
+  if (!r) return null;
+  for (const s of Object.keys(r.data)) if (token(s)) { _usCloses[s] = r.data[s]; delete r.data[s]; }
+  return Object.keys(r.data).length > 0 ? r : null;
+}
+function fetchIntlQuotes(symbols) { return _tencentQuotes(symbols.filter(_intlCode), _intlCode, _intlQuote); }
+async function _tencentQuotes(want, codeOf, toQuote) {
+  const now = Date.now();
   if (want.length === 0) return null;
   if (want.some(s => !_intlCache[s] || now - _intlCache[s].t > INTL_TTL)) {
     if (now < _intlSkipUntil) return null;
     try {
-      const r = await fetch('https://qt.gtimg.cn/q=' + want.map(_intlCode).join(','), { signal: AbortSignal.timeout(INTL_TIMEOUT) });
+      const r = await fetch('https://qt.gtimg.cn/q=' + want.map(codeOf).join(','), { signal: AbortSignal.timeout(INTL_TIMEOUT) });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       // Not r.text(): that reads UTF-8, and half of a GBK character can be a "~".
       const text = new TextDecoder('gbk').decode(await r.arrayBuffer());
       const lines = new Map([...text.matchAll(/v_([^=\s]+)="([^"]*)"/g)].map(m => [m[1], m[2].split('~')]));
       for (const sym of want) {
-        const f = lines.get(_intlCode(sym)), q = f && f.length > 49 ? _intlQuote(sym, f) : null;
+        const f = lines.get(codeOf(sym)), q = f && f.length > 49 ? toQuote(sym, f) : null;
         _intlCache[sym] = { q, t: now };
       }
       _intlFails = 0;
@@ -8117,8 +8184,10 @@ async function fetchOneSymbolNow(sym) {
         } catch (e) {
           if (isCommodity) throw e;
           // A stock the racers couldn't price: Kraken's token if it hasn't been
-          // tried yet, and the proxied chart only if that has nothing either.
-          q = (!krakenRaced && await krakenRacer().catch(() => null)) || await yahooRacer();
+          // tried yet, then Tencent (keyless only), and the proxied chart only if
+          // neither has it.
+          q = (!krakenRaced && await krakenRacer().catch(() => null))
+            || await fetchUsQuotes([sym]).then(r => r && r.data[sym], () => null) || await yahooRacer();
         }
         _applyOneSymbolQuote(sym, q);
         // Kick off a background fundamentals warmer so PE/EPS/beta/marketCap
@@ -8399,6 +8468,7 @@ async function _refreshAll(signal) {
   const hasStocks = symbols.some(s => !isNonStock(s));
   const pKrakenStocks = hasStocks ? fetchKrakenStockQuotes(symbols) : Promise.resolve(null);
   const pIntl = fetchIntlQuotes(symbols).catch(() => null);
+  const pUs = pKrakenStocks.then(r => r, () => null).then(kr => fetchUsQuotes(symbols, kr)).catch(() => null);
   // The tokenized-commodity overlay (gold via PAXG on Coinbase, XAUT on Kraken)
   // is direct-CORS and answers in ~35 ms, so it belongs in wave 1 with the other
   // fast sources. It used to be awaited only after wave 2 AND after the
@@ -8435,13 +8505,13 @@ async function _refreshAll(signal) {
   // skipping the fallback entirely.
   const _settled = pr => pr.then(r => r, () => null);
   const _US_TICKER = /^[A-Z]{1,5}(\.[A-C])?$/;
-  const pYahoo = Promise.all([_settled(pKrakenStocks), _settled(pCrypto), pIntl]).then(([kr, cr, intl]) => {
+  const pYahoo = Promise.all([_settled(pKrakenStocks), _settled(pCrypto), pIntl, pUs]).then(([kr, cr, intl, us]) => {
     if (signal && signal.aborted) return null;
     const now = Date.now();
     const due = (s, ms) => now - (_yahooTriedAt.get(s) || 0) >= ms;
     for (const s of symbols) {
       if (isCommoditySymbol(s) || isCurrencySymbol(s) || isPrivateSymbol(s)) continue;
-      const direct = (kr && kr.data && kr.data[s]) || (cr && cr.data && cr.data[s]) || (intl && intl.data[s]);
+      const direct = (kr && kr.data && kr.data[s]) || (cr && cr.data && cr.data[s]) || (intl && intl.data[s]) || (us && us.data[s]);
       let ask;
       if (isCryptoSymbol(s)) {
         ask = !direct && due(s, YAHOO_PRICE_MIN_MS);
@@ -8449,7 +8519,7 @@ async function _refreshAll(signal) {
         const keyedUS = (hasFinnHub || hasAlpaca) && _US_TICKER.test(s);
         const cur = quoteData[s];
         const named = !!(cur && typeof cur.name === 'string' && cur.name && cur.name !== s) || !!(direct && direct.name && direct.name !== s);
-        const wantsClose = !!direct && (direct.prevClose == null || direct._closeFromToken) && !hasFinnHub && !hasAlpaca;
+        const wantsClose = !!direct && (direct.prevClose == null || direct._closeFromToken) && !hasFinnHub && !hasAlpaca && !_usAnchor(s);
         if (!direct && !keyedUS) ask = due(s, YAHOO_PRICE_MIN_MS);
         else ask = (!named || wantsClose) && due(s, YAHOO_NAME_RETRY_MS);
       }
@@ -8541,13 +8611,14 @@ async function _refreshAll(signal) {
   pCrypto.then(paintInterim).catch(() => {});
   pKrakenStocks.then(paintInterim).catch(() => {});
   pIntl.then(paintInterim).catch(() => {});
+  pUs.then(us => { paintInterim(us); if (!(signal && signal.aborted)) applyUsCloses(); }).catch(() => {});
   pCommodity.then(paintInterim).catch(() => {});
   pCommodityRT.then(paintCommodityRT).catch(() => {});
   pFx.then(paintInterim).catch(() => {});
   // Still await them all before wave 2 — the merge below needs the resolved
   // values, and the paints above have already happened by the time we get here.
-  const [cryptoResult, krakenStockResult, rtCommodityEarly, commodityResult, fxResult, intlResult] = await Promise.all([
-    pCrypto, pKrakenStocks, pCommodityRT, pCommodity, pFx, pIntl,
+  const [cryptoResult, krakenStockResult, rtCommodityEarly, commodityResult, fxResult, intlResult, usResult] = await Promise.all([
+    pCrypto, pKrakenStocks, pCommodityRT, pCommodity, pFx, pIntl, pUs,
   ]);
   if (signal && signal.aborted) return;
 
@@ -8565,7 +8636,7 @@ async function _refreshAll(signal) {
 
   // Pick primary source: prefer the one with the most matching symbols
   const allResults = [
-    finnhubResult, intlResult, yahooFinal, fmpResult, alpacaResult, cryptoResult, alpacaCryptoResult,
+    finnhubResult, intlResult, usResult, yahooFinal, fmpResult, alpacaResult, cryptoResult, alpacaCryptoResult,
     commodityResult, krakenStockResult, fxResult
   ].filter(Boolean);
   function countHits(r) { return r ? symbols.filter(s => r.data[s]).length : 0; }
@@ -8581,7 +8652,7 @@ async function _refreshAll(signal) {
   // Additional sources to merge missing fields from, in priority order.
   // CoinGecko/Coinbase stays ahead of Alpaca Crypto for crypto: it carries 24h
   // high/low, market cap and volume that Alpaca's snapshot has no equivalent for.
-  const mergeSources = [alpacaResult, fmpResult, cryptoResult, alpacaCryptoResult, intlResult, yahooFinal, commodityResult, krakenStockResult, fxResult].filter(r => r && r !== result);
+  const mergeSources = [alpacaResult, fmpResult, cryptoResult, alpacaCryptoResult, intlResult, usResult, yahooFinal, commodityResult, krakenStockResult, fxResult].filter(r => r && r !== result);
 
   // Retry commodity symbols that didn't get data — FinnHub/Alpaca/FMP don't support futures,
   // so commodities depend on Yahoo proxies which can fail under concurrent load.
@@ -8709,7 +8780,7 @@ async function _refreshAll(signal) {
     // the symbol: the proxied chart is asked at most once a minute, so on the
     // passes in between a missing row was never looked up, and counting those
     // would condemn a ticker after a single failed lookup.
-    const stockSources = [finnhubResult, intlResult, yahooFinal, fmpResult, alpacaResult, krakenStockResult];
+    const stockSources = [finnhubResult, intlResult, usResult, yahooFinal, fmpResult, alpacaResult, krakenStockResult];
     const anyStockSourceReplied = symbols.some(s =>
       !isNonStock(s) && stockSources.some(r => r && r.data[s]));
     const askedThisPass = s => hasFinnHub || hasAlpaca || hasFmp ||
@@ -8850,6 +8921,7 @@ async function _refreshAll(signal) {
           // here used to lose its marker and read as live.
           q.delayedBy = sData.delayedBy;
           q.delayedNote = sData.delayedNote;
+          q._usFeed = !!sData._usFeed;
           q.tokenNote = sData.tokenNote || null; q.priceEstimated = !!sData.priceEstimated; q.currency = sData.currency || null;
         }
         // Fill missing fields from any source
@@ -8907,7 +8979,7 @@ async function _refreshAll(signal) {
     // (the merge may just have copied Yahoo's previousClose, which is a day too
     // old overnight and before the open).
     const _yq = yahooFinal && yahooFinal.data && yahooFinal.data[sym];
-    const _anchor = q.tokenNote.indexOf('Kraken') >= 0 ? _tokenAnchorClose(_yq) : null;
+    const _anchor = q.tokenNote.indexOf('Kraken') >= 0 ? _tokenAnchorClose(_yq) || _usAnchor(sym) : null;
     if (_anchor) {
       q.prevClose = _anchor;
       if (q._closeFromToken) { q._closeFromToken = false; q.tokenNote = q.tokenNote.replace(_XSTOCK_CLOSE_NOTE, ''); }
@@ -9431,7 +9503,7 @@ function delayMarkHtml(q, sym) {
     mins = 15; note = 'Futures feed is delayed at the exchange';
   }
   if (!(mins > 0)) return '';
-  const when = mins >= 1440 ? '' : ' — about ' + mins + ' min behind';
+  const when = mins >= 1440 || /\.$/.test(note || '') ? '' : ' — about ' + mins + ' min behind';
   return `<sup class="delay-mark" tabindex="0" data-why="${escAttr((note || 'Delayed quote') + when)}">D</sup>`;
 }
 function afterHoursHtml(q, price, opts) {
@@ -9502,11 +9574,11 @@ function _notifPermSuffix() {
   return _notifPermSnapshot;
 }
 // A stock nothing can price right now: no key, no Kraken token (or too thin a
-// book), and the proxy in front of Yahoo, its only other source, is failing.
+// book), nothing from Tencent, and the proxy in front of Yahoo, its only other source, is failing.
 // "retrying..." was true but read as broken for as long as the outage lasted.
-const _UNAVAILABLE_TIP = 'Without an API key, this stock\u2019s only price source is Yahoo Finance, reached through a ' +
-  'free public proxy that isn\u2019t answering right now. It keeps retrying. A free Alpaca or FinnHub key ' +
-  '(Settings) prices every US stock directly.';
+const _UNAVAILABLE_TIP = 'None of the direct sources has a price for this one, which leaves Yahoo Finance, reached through a ' +
+  'free public proxy that isn\u2019t answering right now. It keeps retrying. Check the spelling too: without a key, US stocks and ETFs ' +
+  'are normally priced directly, while mutual funds are only on Yahoo.';
 function _isUnavailableNow(sym) {
   if (isNonStock(sym) || !attemptedSymbols.has(sym) || !_proxyDown()) return false;
   const k = alpacaDataKeys();
@@ -9537,6 +9609,7 @@ function whyHtml(label, why, style) {
 function rowStatusHtml(sym, q, isError, short) {
   if (isPrivateSymbol(sym)) return `<button class="priv-set" onclick="event.stopPropagation();openPrivatePopover('${escAttr(sym)}',this)">set price</button>`;
   const name = displaySymbol(sym);
+  if (_fxWord(sym)) return `<button class="priv-set" title="${escAttr(sym + ' is not a ticker. Track the ' + FX_NAMES[_fxWord(sym)] + ' instead.')}" onclick="event.stopPropagation();useCurrencyFor('${escAttr(sym)}')">use ${_fxWord(sym)}</button>`;
   if (isError) {
     return whyHtml(short ? 'Unknown' : 'Unknown ticker', 'No price source recognises ' + name + '. '
       + (_hasStockKey() ? 'FinnHub / Alpaca returned nothing for it on two refreshes in a row' : 'Yahoo Finance said it has no data for this symbol')
@@ -9552,7 +9625,7 @@ function rowStatusHtml(sym, q, isError, short) {
   else if (isCryptoSymbol(sym)) why = 'None of the crypto sources (CoinGecko, Coinbase, Binance.US, Kraken, Alpaca) has returned a price for ' + name + ' yet. Retrying every refresh.';
   else if (isCommoditySymbol(sym)) why = 'This futures price comes from Yahoo Finance through a free public proxy. ' + _proxyStatusText() + ' Retrying in the background.';
   else if (!_hasStockKey() && _xstockPairFor(sym)) why = 'Kraken lists a token for ' + name + ', but its order book is too thin to price from right now (wider than 5%), which is common after the 4 pm close. ' + _proxyStatusText() + ' Retrying.';
-  else if (!_hasStockKey()) why = 'Without an API key, ' + name + ' is priced from Yahoo Finance through a free public proxy. ' + _proxyStatusText() + ' Retrying about once a minute; a free Alpaca or FinnHub key prices US stocks directly.';
+  else if (!_hasStockKey()) why = 'Without an API key, ' + name + ' comes from Tencent Finance or, failing that, Yahoo Finance through a free public proxy, and neither has it yet. ' + _proxyStatusText() + ' Retrying; a free Alpaca or FinnHub key prices US stocks directly.';
   else if (!/^[A-Z]{1,5}(\.[A-C])?$/.test(sym)) why = name + ' isn\u2019t a US listing, so FinnHub and Alpaca don\u2019t cover it; it comes from Yahoo Finance through a free public proxy. ' + _proxyStatusText();
   else why = 'FinnHub / Alpaca haven\u2019t returned a price for ' + name + ' yet. Retrying every refresh.';
   return whyHtml('retrying...', why, 'color:#f0ad4e');
@@ -11093,6 +11166,29 @@ function _listedTwin(symbol) {
   }
   return null;
 }
+// The same holding under another ticker.
+function _changeTicker(pos, to, status) {
+  const from = pos.symbol;
+  pushUndo(); // undoable, like every other edit
+  pos.symbol = to;
+  if (notes[from] != null) { notes[to] = notes[from]; delete notes[from]; saveNotes(); }
+  delete quoteData[from]; delete prevPrices[from]; delete _cbCache[from];
+  attemptedSymbols.delete(to); errorSymbols.delete(to); delete _notFoundStreak[to];
+  savePortfolio();
+  renderTable(true);
+  updateSummary();
+  setStatus(status, 'loading');
+  fetchOneSymbolNow(to);
+  if (refreshInProgress) pendingRefreshAfter = true;
+  refreshAll().catch(e => console.warn('refreshAll failed:', e)).then(() => syncWsSubscriptions());
+}
+// A row saved as YEN before that was understood: one click makes it JPY.
+function useCurrencyFor(sym) {
+  const code = _fxWord(sym), pos = portfolio.find(p => p.symbol === sym);
+  if (!code || !pos) return;
+  if (portfolio.some(p => p.symbol === currencySymbol(code))) { setStatus(code + ' already has a row: add this amount to it, then remove ' + sym, 'error'); return; }
+  _changeTicker(pos, currencySymbol(code), 'Now tracking ' + FX_NAMES[code] + ' (' + code + ') instead of ' + sym + ' (Ctrl+Z to undo)');
+}
 function _rowMenuAct(action) {
   const sym = _rowMenuSym;
   const anchor = _rowMenuAnchor;
@@ -11103,18 +11199,7 @@ function _rowMenuAct(action) {
     const pos = portfolio.find(p => p.symbol === sym);
     if (!twin || !pos) return;
     if (action === 'private' && portfolio.some(p => p.symbol === twin)) { setStatus(sym + ' is already here as a private company', 'error'); return; }
-    pushUndo(); // undoable, like every other edit
-    pos.symbol = twin;
-    if (notes[sym] != null) { notes[twin] = notes[sym]; delete notes[sym]; saveNotes(); }
-    delete quoteData[sym]; delete prevPrices[sym]; delete _cbCache[sym];
-    attemptedSymbols.delete(twin); errorSymbols.delete(twin); delete _notFoundStreak[twin];
-    savePortfolio();
-    renderTable(true);
-    updateSummary();
-    setStatus(action === 'private' ? 'Now tracking ' + sym + ' as a private company (Ctrl+Z to undo)' : 'Now tracking the stock/ETF ' + twin + ' (Ctrl+Z to undo)', 'loading');
-    fetchOneSymbolNow(twin);
-    if (refreshInProgress) pendingRefreshAfter = true;
-    refreshAll().catch(e => console.warn('refreshAll failed:', e)).then(() => syncWsSubscriptions());
+    _changeTicker(pos, twin, action === 'private' ? 'Now tracking ' + sym + ' as a private company (Ctrl+Z to undo)' : 'Now tracking the stock/ETF ' + twin + ' (Ctrl+Z to undo)');
     return;
   }
   if (action === 'trade') {
